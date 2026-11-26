@@ -1,0 +1,28 @@
+# Backend dependencies for UpToSkills RAG Ingestion Pipeline
+
+# Core
+streamlit>=1.30.0
+pydantic>=2.0.0
+pillow>=10.0.0
+pandas>=2.0.0
+python-dotenv>=1.0.0
+
+# Document Extraction
+pymupdf>=1.24.0
+python-docx>=1.1.0
+
+# Image Processing
+pytesseract>=0.3.10
+opencv-python-headless>=4.8.0
+
+# Audio Transcription
+faster-whisper>=1.0.0
+av<14
+imageio-ffmpeg>=0.4.9
+
+# Testing
+pytest>=7.0.0
+
+# Vector Database & Embeddings (Phase 4)
+chromadb>=0.4.22
+sentence-transformers>=2.2.2
