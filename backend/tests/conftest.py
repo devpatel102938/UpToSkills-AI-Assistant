@@ -60,12 +60,25 @@ def validator():
 
 
 @pytest.fixture
-def pipeline(validator, storage_manager, metadata_manager):
-    """Provides a full IngestionPipeline instance with isolated storage and DB."""
+def pipeline(tmp_path, validator, storage_manager, metadata_manager):
+    """Provides a full IngestionPipeline instance with isolated storage, SQLite DB, and ChromaDB."""
+    from backend.ingestion.embeddings import EmbeddingService
+    from backend.ingestion.vector_store import VectorStoreManager
+
+    chroma_dir = tmp_path / "test_chroma"
+    chroma_dir.mkdir(parents=True, exist_ok=True)
+    emb_svc = EmbeddingService()
+    v_store = VectorStoreManager(
+        persist_dir=chroma_dir,
+        collection_name="test_uptoskills_rag",
+        embedding_service=emb_svc,
+    )
     return IngestionPipeline(
         validator=validator,
         storage_manager=storage_manager,
         metadata_manager=metadata_manager,
+        embedding_service=emb_svc,
+        vector_store=v_store,
     )
 
 

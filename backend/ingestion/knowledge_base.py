@@ -32,6 +32,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
 import sys
 from dataclasses import asdict, dataclass, field
@@ -59,6 +60,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 CHROMA_PERSIST_DIR = Path(_conf("CHROMA_PERSIST_DIR", PROJECT_ROOT / "data" / "chroma"))
 EMBEDDING_MODEL_NAME: str = _conf("EMBEDDING_MODEL_NAME", "sentence-transformers/all-MiniLM-L6-v2")
+EMBEDDING_DIMENSION: int = int(_conf("EMBEDDING_DIMENSION", 384))
 EMBEDDING_BATCH_SIZE: int = int(_conf("EMBEDDING_BATCH_SIZE", 32))
 EMBEDDING_DEVICE: str = _conf("EMBEDDING_DEVICE", "cpu")
 EMBEDDING_NORMALIZE: bool = bool(_conf("EMBEDDING_NORMALIZE", True))
@@ -103,13 +105,30 @@ PRODUCT_LABELS: Dict[str, str] = {
 # Keys removed entirely (private, personal, evidence-file or contact data).
 EXCLUDED_KEYS: Set[str] = {
     "references", "reference", "additional_references", "web_references", "web_reference",
-    "evidence_bundle_note", "media_file", "privacy_boundary", "privacy_exclusions",
-    "dynamic_or_private_fields_excluded", "screenshot_capture_targets",
+    "evidence_bundle_note", "evidence_file", "evidence_redaction", "media_file",
+    "privacy_boundary", "privacy_exclusions", "dynamic_or_private_fields_excluded",
+    "screenshot_capture_targets",
+    # Personal names, intern codes, and private account / auth fields
+    "first_name", "last_name", "full_name", "display_name", "student_name", "intern_name",
+    "employee_name", "mentor_name", "user_name", "username", "account_holder",
+    "attendees", "attendee_names", "participants", "meeting_participants",
+    "intern_code", "intern_id", "employee_code", "employee_id", "student_id",
+    "account_number", "account_no", "account_id", "account_balance", "wallet_balance",
+    "bank_account", "bank_details", "ifsc", "ifsc_code", "upi", "upi_id", "iban",
+    "password", "passcode", "auth_token", "access_token", "refresh_token",
+    "session_id", "session_token", "cookie", "cookies", "credential", "credentials",
+    "private_notes", "private_details", "private_messages", "private_history",
 }
-# Keys matched by pattern: contact details, and dynamic snapshot values that the
-# collection rules say must never be stored as stable shared facts.
+# Keys matched by pattern: contact details, personal identifiers, credentials/account fields,
+# and dynamic snapshot values that the collection rules say must never be stored as stable shared facts.
 EXCLUDED_KEY_RE = re.compile(
-    r"(phone|e_?mail|snapshot|statistics|_dynamic$|examples_dynamic|^sample_(title|listing|items)|^example_titles)"
+    r"(phone|e_?mail|snapshot|statistics|_dynamic$|examples_dynamic|^sample_(title|listing|items)|^example_titles"
+    r"|^(?:student|intern|employee|user|mentor|manager|coordinator|contact|attendee|participant|applicant|candidate|reviewer|assignee|member|account_holder|holder|owner|full|first|last|middle|display|personal)_names?$"
+    r"|^(?:intern|employee|student|enrollment|trainee)_?(?:code|id|no|number)s?$"
+    r"|^(?:account_?(?:number|no|id|balance|holder|credentials?)|wallet_?balance|balance_?(?:amount|inr|usd)"
+    r"|bank_?(?:name|account|details|ifsc)|auth_?token|access_?token|refresh_?token|session_?(?:id|token|key)"
+    r"|private_?(?:key|data|info|notes?|details?|messages?|history)|profile_?completion|completion_?percentage"
+    r"|password|passcode|secret_?(?:key|token)|jwt|aadhaar|pan_?(?:number|card)?)$)"
 )
 KEPT_DESPITE_PATTERN: Set[str] = {"plan_snapshot"}  # public pricing table, labelled as a snapshot
 EXCLUDED_PATH_SUFFIXES: Tuple[str, ...] = (
@@ -129,12 +148,71 @@ _AADHAAR_RE = re.compile(r"\b\d{4}\s\d{4}\s\d{4}\b")
 _PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
 _UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
-_SECRET_RE = re.compile(r"\b(?:sk|pk|api|key|token)[-_][A-Za-z0-9]{16,}\b", re.IGNORECASE)
+_SECRET_RE = re.compile(r"\b(?:sk|pk|api|key|token|secret|pwd|pass)[-_][A-Za-z0-9_=-]{16,}\b", re.IGNORECASE)
 _FILE_REF_RE = re.compile(r"(?:image\(\d[\d-]*\)|\S+\.(?:png|jpe?g|gif|webp|mp4|mov|webm))", re.IGNORECASE)
+_GREETING_NAME_RE = re.compile(
+    r"(?:(?<=\b[Hh]ey )|(?<=\b[Hh]i )|(?<=\b[Hh]ello )|(?<=\b[Ww]elcome ))"
+    r"(?!\[)(?!(?:there|all|team|everyone|everybody|folks|friends|student|intern|students|interns|user|users|back|again)\b)"
+    r"[A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20}){0,2}(?=\s*[!,.\n])"
+)
+_LABELED_NAME_RE = re.compile(
+    r"\b(?i:display|student|intern|employee|user|full|first|last|candidate|applicant|mentor|account\s+holder)"
+    r"\s+(?i:name)\s*[:=]\s*(?!\[)(?!(?i:not|example|generic|required|optional|text)\b)"
+    r"[A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20}){0,2}\b"
+)
+_CONTEXT_NAME_RE = re.compile(
+    r"(?:(?<=\b[Ll]ogged in as )|(?<=\b[Ss]igned in as )|(?<=\b[Pp]rofile for )|(?<=\b[Pp]rofile of )"
+    r"|(?<=\b[Aa]ccount for )|(?<=\b[Aa]ccount of )|(?<=\b[Ss]ubmitted by )|(?<=\b[Aa]ssigned to ))"
+    r"(?!\[)(?!(?i:student|intern|employee|user|mentor|manager|admin|applicant|candidate|students|interns|the|a|an)\b)"
+    r"[A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20}){0,2}\b"
+)
+_LABELED_INTERN_CODE_RE = re.compile(
+    r"\b(?:intern|employee|student|enrollment|trainee)[_\s-]+(?:code|id|number|no)"
+    r"\s*[:=#]\s*[A-Za-z0-9][A-Za-z0-9/_-]{2,24}\b",
+    re.IGNORECASE,
+)
+_INTERN_CODE_RE = re.compile(
+    r"\b(?:INT|INTERN|UPS[-_]?INT|UPT[-_]?INT|EMP|STU)[-_]?(?:20\d{2}[-_]?)?\d{3,8}[A-Z0-9-]*\b"
+)
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
+_BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b")
+_ACCOUNT_CRED_RE = re.compile(
+    r"\b(?:password|passcode|otp|pin|auth[_\s-]*token|access[_\s-]*token|refresh[_\s-]*token|session[_\s-]*id)"
+    r"\s*[:=]\s*\S{3,}",
+    re.IGNORECASE,
+)
+_BANK_ACCOUNT_RE = re.compile(
+    r"\b(?:account\s+(?:number|no\.?|id)|bank\s+account(?:\s+number)?|ifsc(?:\s+code)?|iban|routing\s+number)"
+    r"\s*[:=#]\s*[A-Za-z0-9][A-Za-z0-9-]{4,24}\b",
+    re.IGNORECASE,
+)
+_IFSC_RE = re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b")
+_BALANCE_RE = re.compile(
+    r"\b(?:account\s+balance|wallet\s+balance|available\s+balance|current\s+balance)"
+    r"\s*[:=]?\s*(?:₹|INR|Rs\.?|\$|USD)\s*\d[\d,]*(?:\.\d+)?",
+    re.IGNORECASE,
+)
+_PROFILE_PCT_RE = re.compile(r"\bprofile\s+completion\s*[:=]?\s*\d{1,3}\s*%", re.IGNORECASE)
+_CARD_NUM_RE = re.compile(r"\b(?:\d{4}[-\s]){3}\d{4}\b")
 
 # (name, regex, replacement used when redacting)
+# Order matters: match structured tokens / credentials / codes before bare digit patterns.
 PRIVACY_PATTERNS: List[Tuple[str, "re.Pattern[str]", str]] = [
     ("email address", _EMAIL_RE, "[email removed]"),
+    ("jwt / auth token", _JWT_RE, "[token removed]"),
+    ("bearer token", _BEARER_RE, "[token removed]"),
+    ("secret / api key", _SECRET_RE, "[secret removed]"),
+    ("account credential", _ACCOUNT_CRED_RE, "[credential removed]"),
+    ("bank / account data", _BANK_ACCOUNT_RE, "[account data removed]"),
+    ("IFSC code", _IFSC_RE, "[account data removed]"),
+    ("private account balance", _BALANCE_RE, "[balance removed]"),
+    ("private profile metric", _PROFILE_PCT_RE, "[profile metric removed]"),
+    ("payment card number", _CARD_NUM_RE, "[card removed]"),
+    ("intern code", _LABELED_INTERN_CODE_RE, "[intern code removed]"),
+    ("intern code", _INTERN_CODE_RE, "[intern code removed]"),
+    ("personal name", _GREETING_NAME_RE, "[name removed]"),
+    ("personal name", _LABELED_NAME_RE, "[personal name removed]"),
+    ("personal name", _CONTEXT_NAME_RE, "[name removed]"),
     ("phone number", _PHONE_RES[0], "[phone removed]"),
     ("phone number", _PHONE_RES[1], "[phone removed]"),
     ("phone number", _PHONE_RES[2], "[phone removed]"),
@@ -143,7 +221,6 @@ PRIVACY_PATTERNS: List[Tuple[str, "re.Pattern[str]", str]] = [
     ("PAN-style id", _PAN_RE, "[id removed]"),
     ("uuid", _UUID_RE, "[id removed]"),
     ("ip address", _IPV4_RE, "[ip removed]"),
-    ("secret / api key", _SECRET_RE, "[secret removed]"),
     ("screenshot / media file reference", _FILE_REF_RE, "[file reference removed]"),
 ]
 
@@ -182,6 +259,7 @@ class KnowledgeBaseReport:
     source_path: str = ""
     source_sha256: str = ""
     embedding_model: str = ""
+    embedding_dimension: int = 0
     records_expected: int = 0
     records_found: int = 0
     records_by_product: Dict[str, int] = field(default_factory=dict)
@@ -226,10 +304,42 @@ _HANDLED_KEYS = (
     | set(_OVERVIEW_KEYS) | set(_VERIFICATION_KEYS) | set(_NOTE_KEYS) | set(_RELATION_KEYS)
 )
 
+# Markers that mean the page body/UI itself was NOT exposed or inspected (route/nav context only).
+# Note: "route_identified" is intentionally omitted because records such as
+# UPT-STUDENT-INTERNSHIPS-001 have an identified route AND screenshot-documented UI.
 _ROUTE_ONLY_MARKERS = (
-    "route_identified", "not_exposed", "not_inspected", "not_yet_inspected", "page_body",
-    "awaiting", "pending_screenshot", "requires_authenticated", "route_opened", "route opened",
-    "only generic", "not_accessible", "not_verified", "body_not",
+    "not_exposed", "not exposed",
+    "not_inspected", "not_yet_inspected",
+    "page_body", "body_not",
+    "awaiting", "await screenshot", "pending_screenshot", "screenshot_evidence_pending",
+    "requires_authenticated",
+    "route_opened", "route opened",
+    "only generic",
+    "not_accessible",
+    "not_verified", "not verified",
+)
+
+# Markers indicating visible page UI / layout / controls are documented (separate from interactions).
+_DOCUMENTED_UI_MARKERS = (
+    "ui_documented",
+    "screenshot_documented",
+    "documented_from_user_screenshot",
+    "page_structure_documented",
+    "page_overview_documented",
+    "page_documented",
+    "structure_documented",
+    "visible_menu_documented",
+    "dashboard_sidebar_documented",
+)
+
+# Markers indicating interactive behaviour / workflows remain untested or pending verification.
+_INTERACTION_PENDING_MARKERS = (
+    "interactions_pending", "interaction_pending",
+    "interactions_not_tested", "interaction_behaviour_not_tested",
+    "interactive_workflows_pending", "workflow_pending", "workflows_pending",
+    "workflows_untested", "not_tested", "not_independently_tested", "untested",
+    "actions_unobserved", "actions_not_tested", "action_execution_not_tested",
+    "destinations_pending", "partially_mapped", "validation_and_submission_not_tested",
 )
 
 
@@ -371,8 +481,24 @@ def _first_date(source: Dict[str, Any]) -> str:
 
 
 def _classify_verification(status: str) -> str:
+    """
+    Classifies whether page content/UI is documented or only the route/navigation is known.
+
+    A record can have both a confirmed route ('route_identified') and screenshot-documented UI;
+    'route_only' applies only when the page body/UI itself lacks documentation or was not exposed.
+    """
     s = (status or "").lower()
-    return "route_only" if any(m in s for m in _ROUTE_ONLY_MARKERS) else "documented_ui"
+    if any(m in s for m in _ROUTE_ONLY_MARKERS):
+        return "route_only"
+    if any(m in s for m in _DOCUMENTED_UI_MARKERS):
+        return "documented_ui"
+    return "documented_ui"
+
+
+def _has_interaction_limitations(status: str) -> bool:
+    """Returns True when interactive behaviour / workflows are marked pending or untested."""
+    s = (status or "").lower()
+    return any(m in s for m in _INTERACTION_PENDING_MARKERS)
 
 
 @dataclass
@@ -382,7 +508,12 @@ class _Section:
     text: str
 
 
-def _record_sections(record: Dict[str, Any], pruner: _Pruner, route_only: bool) -> List[_Section]:
+def _record_sections(
+    record: Dict[str, Any],
+    pruner: _Pruner,
+    route_only: bool,
+    interactions_pending: bool = False,
+) -> List[_Section]:
     rec = pruner.prune(record)
     source = record.get("source") or {}
     sections: List[_Section] = []
@@ -555,7 +686,13 @@ class KnowledgeBaseManager:
         strong_similarity: float = KB_STRONG_SIMILARITY,
         embed_function: Optional[Callable[[List[str]], List[List[float]]]] = None,
     ):
-        self.source_path = Path(source_path or KB_SOURCE_PATH)
+        resolved_source = (
+            source_path
+            or os.getenv("UPTOSKILLS_COLLECTION_JSON")
+            or os.getenv("RAG_KB_SOURCE_PATH")
+            or KB_SOURCE_PATH
+        )
+        self.source_path = Path(resolved_source)
         self.persist_dir = Path(persist_dir or CHROMA_PERSIST_DIR)
         self.collection_name = collection_name or KB_COLLECTION_NAME
         self.kb_version = str(kb_version or KB_VERSION)
@@ -577,6 +714,108 @@ class KnowledgeBaseManager:
             self.persist_dir.mkdir(parents=True, exist_ok=True)
             self._client = chromadb.PersistentClient(path=str(self.persist_dir))
         return self._client
+
+    def _collection_exists(self, client: Any) -> bool:
+        try:
+            names = [c.name if hasattr(c, "name") else str(c) for c in client.list_collections()]
+            return self.collection_name in names
+        except Exception:
+            try:
+                client.get_collection(self.collection_name)
+                return True
+            except Exception:
+                return False
+
+    def _get_existing_collection(self):
+        client = self._get_client()
+        try:
+            return client.get_collection(self.collection_name)
+        except Exception:
+            return None
+
+    def _snapshot_collection(self, client: Any) -> Optional[Dict[str, Any]]:
+        if not self._collection_exists(client):
+            return None
+        try:
+            col = client.get_collection(self.collection_name)
+            got = col.get(include=["documents", "metadatas", "embeddings"])
+            raw_embs = got.get("embeddings")
+            embs = (
+                [list(map(float, row)) for row in raw_embs]
+                if raw_embs is not None and len(raw_embs) > 0
+                else []
+            )
+            return {
+                "metadata": dict(col.metadata or {}),
+                "ids": list(got.get("ids") or []),
+                "documents": list(got.get("documents") or []),
+                "metadatas": list(got.get("metadatas") or []),
+                "embeddings": embs,
+            }
+        except Exception as exc:
+            logger.warning("Could not snapshot existing collection '%s': %s", self.collection_name, exc)
+            return None
+
+    def _restore_collection(self, client: Any, snapshot: Optional[Dict[str, Any]]) -> None:
+        if snapshot is None:
+            try:
+                if self._collection_exists(client):
+                    client.delete_collection(self.collection_name)
+            except Exception:
+                pass
+            return
+
+        meta = dict(snapshot.get("metadata") or {})
+        meta.setdefault("hnsw:space", "cosine")
+        old_ids = snapshot["ids"]
+        old_docs = snapshot["documents"]
+        old_metas = snapshot["metadatas"]
+        old_embs = snapshot["embeddings"]
+        old_dim = len(old_embs[0]) if old_embs else None
+
+        recreate = not self._collection_exists(client)
+        if not recreate:
+            col = client.get_collection(self.collection_name)
+            cur = col.get(include=["embeddings"])
+            cur_embs = cur.get("embeddings")
+            cur_dim = len(cur_embs[0]) if cur_embs is not None and len(cur_embs) > 0 else None
+            if (cur_dim is not None and old_dim is not None and cur_dim != old_dim) or not old_ids:
+                recreate = True
+
+        if recreate:
+            try:
+                client.delete_collection(self.collection_name)
+            except Exception:
+                pass
+            col = client.get_or_create_collection(name=self.collection_name, metadata=meta)
+            for start in range(0, len(old_ids), UPSERT_BATCH_SIZE):
+                end = start + UPSERT_BATCH_SIZE
+                col.upsert(
+                    ids=old_ids[start:end],
+                    embeddings=old_embs[start:end],
+                    documents=old_docs[start:end],
+                    metadatas=old_metas[start:end],
+                )
+        else:
+            col = client.get_collection(self.collection_name)
+            current_ids = set(col.get()["ids"])
+            extra = sorted(current_ids - set(old_ids))
+            for start in range(0, len(extra), UPSERT_BATCH_SIZE):
+                col.delete(ids=extra[start:start + UPSERT_BATCH_SIZE])
+            for start in range(0, len(old_ids), UPSERT_BATCH_SIZE):
+                end = start + UPSERT_BATCH_SIZE
+                col.upsert(
+                    ids=old_ids[start:end],
+                    embeddings=old_embs[start:end],
+                    documents=old_docs[start:end],
+                    metadatas=old_metas[start:end],
+                )
+            mod_meta = {k: v for k, v in meta.items() if not k.startswith("hnsw:")}
+            if mod_meta:
+                try:
+                    col.modify(metadata=mod_meta)
+                except Exception:
+                    pass
 
     def _get_collection(self, reset: bool = False):
         client = self._get_client()
@@ -660,15 +899,22 @@ class KnowledgeBaseManager:
         """Converts one record into chunk dicts: {chunk_id, text, metadata}."""
         pruner = pruner or _Pruner()
         record_id = str(record.get("record_id", "")).strip()
-        title = str(record.get("title", "")).strip()
+        raw_title = str(record.get("title", "")).strip()
+        title, n_title = redact_privacy(raw_title)
+        pruner.redactions += n_title
         product_key = PRODUCT_KEYS.get(product_id, _slug(product_id))
         product_label = PRODUCT_LABELS.get(product_key, product_id)
-        status = str(record.get("status", ""))
+        raw_status = str(record.get("status", ""))
+        status, n_status = redact_privacy(raw_status)
+        pruner.redactions += n_status
         verification_level = _classify_verification(status)
         route_only = verification_level == "route_only"
+        interactions_pending = _has_interaction_limitations(status)
         source = record.get("source") or {}
+        source_url, n_url = redact_privacy(str(source.get("url") or ""))
+        pruner.redactions += n_url
 
-        sections = _record_sections(record, pruner, route_only)
+        sections = _record_sections(record, pruner, route_only, interactions_pending)
 
         def header_for(label: str) -> str:
             return f"[{product_label} | {record_id}] {title} - {label}"
@@ -700,11 +946,12 @@ class KnowledgeBaseManager:
                     "section": label[:200],
                     "chunk_index": index,
                     "chunks_in_record": len(packed),
-                    "source_url": str(source.get("url") or ""),
+                    "source_url": source_url,
                     "inspected_on": _first_date(source),
                     "status": status[:300],
                     "verification_level": verification_level,
                     "route_only": route_only,
+                    "interactions_pending": interactions_pending,
                     "unverified_summary": unverified_summary,
                     "estimated_tokens": max(1, len(text) // 4),
                     "kb_version": self.kb_version,
@@ -846,10 +1093,57 @@ class KnowledgeBaseManager:
             report.message = "Knowledge base build stopped: the source collection failed its consistency checks."
             return report
 
-        # 5. Embed + index ---------------------------------------------
+        if not ids:
+            report.errors.append("No valid chunks were produced from the source collection.")
+            report.message = "Knowledge base build stopped: zero valid chunks generated."
+            return report
+
+        # 5a. Compute and validate ALL embeddings BEFORE touching ChromaDB
         try:
-            collection = self._get_collection(reset=rebuild)
-            embeddings = self._embed(texts) if texts else []
+            raw_embeddings = self._embed(texts)
+            embeddings = [[float(x) for x in vec] for vec in raw_embeddings]
+        except Exception as exc:
+            report.errors.append(f"Embedding failed: {exc}")
+            report.message = "Knowledge base build failed during embedding; existing index preserved."
+            logger.error("KB embedding failed: %s", exc)
+            return report
+
+        if len(embeddings) != len(ids) or not embeddings or not embeddings[0]:
+            report.errors.append(
+                f"Embedding output mismatch: expected {len(ids)} vectors, got {len(embeddings)}."
+            )
+            report.message = "Knowledge base build stopped due to invalid embeddings; existing index preserved."
+            return report
+
+        emb_dim = len(embeddings[0])
+        if self._embed_function is None and emb_dim != EMBEDDING_DIMENSION:
+            report.errors.append(
+                f"Embedding dimension mismatch: expected {EMBEDDING_DIMENSION}, got {emb_dim}."
+            )
+            report.message = "Knowledge base build stopped due to embedding dimension mismatch; existing index preserved."
+            return report
+        if any(len(vec) != emb_dim or not all(math.isfinite(x) for x in vec) for vec in embeddings):
+            report.errors.append("Embeddings contain inconsistent dimensions or non-finite values.")
+            report.message = "Knowledge base build stopped due to invalid embeddings; existing index preserved."
+            return report
+        report.embedding_dimension = emb_dim
+
+        # 5b. Snapshot existing working index before modifying ChromaDB ---
+        client = self._get_client()
+        snapshot = self._snapshot_collection(client)
+        need_reset = False
+        if snapshot is None:
+            need_reset = rebuild
+        elif rebuild:
+            old_embs = snapshot["embeddings"]
+            old_dim = len(old_embs[0]) if old_embs else None
+            old_space = (snapshot["metadata"] or {}).get("hnsw:space", "cosine")
+            # Only drop/recreate if geometry/dimension changed; otherwise update in-place safely.
+            need_reset = (old_dim is not None and old_dim != emb_dim) or (old_space != "cosine") or not snapshot["ids"]
+
+        # 5c. Upsert + clean stale IDs with rollback on any error -------
+        try:
+            collection = self._get_collection(reset=need_reset)
             for start in range(0, len(ids), UPSERT_BATCH_SIZE):
                 end = start + UPSERT_BATCH_SIZE
                 collection.upsert(
@@ -858,19 +1152,33 @@ class KnowledgeBaseManager:
                     documents=texts[start:end],
                     metadatas=metadatas[start:end],
                 )
-            if not rebuild:  # remove chunks that are no longer in the source
-                existing = set(collection.get(include=["metadatas"])["ids"])
-                stale = sorted(existing - set(ids))
-                for start in range(0, len(stale), UPSERT_BATCH_SIZE):
-                    collection.delete(ids=stale[start:start + UPSERT_BATCH_SIZE])
+            existing = set(collection.get(include=["metadatas"])["ids"])
+            stale = sorted(existing - set(ids))
+            for start in range(0, len(stale), UPSERT_BATCH_SIZE):
+                collection.delete(ids=stale[start:start + UPSERT_BATCH_SIZE])
+            if not need_reset:
+                try:
+                    collection.modify(
+                        metadata={
+                            "kb_version": self.kb_version,
+                            "embedding_model": EMBEDDING_MODEL_NAME,
+                        }
+                    )
+                except Exception:
+                    pass
         except Exception as exc:
+            try:
+                self._restore_collection(client, snapshot)
+            except Exception as rb_exc:
+                logger.warning("Rollback of collection '%s' failed: %s", self.collection_name, rb_exc)
             report.errors.append(f"Indexing failed: {exc}")
-            report.message = "Knowledge base build failed during indexing."
-            logger.error("KB indexing failed: %s", exc)
+            report.message = "Knowledge base build failed during indexing; existing index preserved."
+            logger.error("KB indexing failed (rolled back): %s", exc)
             return report
 
         # 6. Verify against ChromaDB itself -----------------------------
-        stored_ids = set(collection.get(include=["metadatas"])["ids"])
+        got_after = collection.get(include=["metadatas", "embeddings"])
+        stored_ids = set(got_after["ids"])
         report.collection_count = collection.count()
         report.chunks_indexed = len(stored_ids & set(ids))
         indexed_records = {rid for rid, cids in record_chunk_ids.items() if set(cids) <= stored_ids}
@@ -887,30 +1195,52 @@ class KnowledgeBaseManager:
                 f"Collection holds {report.collection_count} chunks but {len(ids)} were indexed."
             )
 
+        post_embs = got_after.get("embeddings")
+        if post_embs is None or len(post_embs) != len(ids):
+            report.errors.append("Post-build check found missing embeddings in ChromaDB.")
+
         report.success = (
             not report.errors
             and report.all_records_accounted
             and report.records_indexed > 0
             and not report.records_excluded
         )
+        if not report.success:
+            self._restore_collection(client, snapshot)
+            report.message = "Knowledge base build failed verification; existing index preserved."
+            return report
+
+        indexed_by_product: Dict[str, int] = {}
+        seen_indexed: Set[str] = set()
+        for meta in metadatas:
+            rid_m = meta["record_id"]
+            if rid_m in indexed_records and rid_m not in seen_indexed:
+                seen_indexed.add(rid_m)
+                pkey = meta["product_key"]
+                indexed_by_product[pkey] = indexed_by_product.get(pkey, 0) + 1
+
         report.message = (
             f"Knowledge base v{self.kb_version} ready: {report.records_indexed}/{report.records_found} records, "
             f"{report.chunks_indexed} chunks indexed."
-            if report.success
-            else "Knowledge base build finished with problems; see errors / records_excluded."
         )
-        self._write_manifest(report)
+        self._write_manifest(report, indexed_by_product=indexed_by_product)
         logger.info("KB build: %s", report.message)
         return report
 
-    def _write_manifest(self, report: KnowledgeBaseReport) -> None:
+    def _write_manifest(
+        self,
+        report: KnowledgeBaseReport,
+        indexed_by_product: Optional[Dict[str, int]] = None,
+    ) -> None:
         manifest = {
             "kb_version": report.kb_version,
             "collection_name": report.collection_name,
             "embedding_model": report.embedding_model,
+            "embedding_dimension": report.embedding_dimension,
             "source_sha256": report.source_sha256,
             "records_indexed": report.records_indexed,
             "records_by_product": report.records_by_product,
+            "indexed_records_by_product": indexed_by_product or report.records_by_product,
             "chunks_indexed": report.chunks_indexed,
             "built_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -926,36 +1256,138 @@ class KnowledgeBaseManager:
 
     def get_collection_count(self) -> int:
         try:
-            return self._get_collection().count()
+            col = self._get_existing_collection()
+            return col.count() if col is not None else 0
         except Exception:
             return 0
 
     def status(self) -> Dict[str, Any]:
-        """Describes whether the persisted knowledge base is ready to query."""
+        """Describes whether the persisted knowledge base is verified and ready to query."""
         manifest: Dict[str, Any] = {}
+        manifest_valid = False
         if self.manifest_path.is_file():
             try:
-                manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+                loaded = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    manifest = loaded
+                    manifest_valid = True
             except (OSError, ValueError):
                 manifest = {}
-        count = self.get_collection_count()
+
+        issues: List[str] = []
+        if not manifest_valid:
+            issues.append("Knowledge base manifest is missing or unreadable.")
+        elif manifest.get("collection_name") != self.collection_name:
+            issues.append(
+                f"Manifest collection_name '{manifest.get('collection_name')}' "
+                f"does not match '{self.collection_name}'."
+            )
+
+        col = self._get_existing_collection()
+        verified_records = 0
+        actual_dim: Optional[int] = None
+        col_meta: Dict[str, Any] = {}
+        if col is None:
+            count = 0
+            issues.append(f"ChromaDB collection '{self.collection_name}' does not exist.")
+        else:
+            count = col.count()
+            col_meta = dict(col.metadata or {})
+            if count <= 0:
+                issues.append("ChromaDB collection is empty (0 chunks).")
+            else:
+                got = col.get(include=["documents", "metadatas", "embeddings"])
+                g_ids = got.get("ids") or []
+                g_docs = got.get("documents") or []
+                g_metas = got.get("metadatas") or []
+                g_embs = got.get("embeddings")
+
+                if len(g_ids) != count:
+                    issues.append(f"ChromaDB returned {len(g_ids)} rows for count={count}.")
+                if g_embs is None or len(g_embs) != len(g_ids):
+                    issues.append("Stored embeddings are missing or incomplete.")
+                else:
+                    if hasattr(g_embs, "ndim") and g_embs.ndim == 2:
+                        dims = {int(g_embs.shape[1])} if g_embs.shape[0] > 0 else set()
+                    else:
+                        dims = {len(vec) for vec in g_embs if vec is not None}
+                    if len(dims) != 1 or 0 in dims:
+                        issues.append(f"Inconsistent stored embedding dimensions: {sorted(dims)}.")
+                    else:
+                        actual_dim = next(iter(dims))
+                        if self._embed_function is None and actual_dim != EMBEDDING_DIMENSION:
+                            issues.append(
+                                f"Stored embedding dimension {actual_dim} != expected {EMBEDDING_DIMENSION}."
+                            )
+
+                if any(not isinstance(d, str) or not d.strip() for d in g_docs):
+                    issues.append("One or more indexed chunks have empty document text.")
+
+                rids: Set[str] = set()
+                by_product: Dict[str, Set[str]] = {}
+                for meta in g_metas:
+                    m = meta or {}
+                    rid = str(m.get("record_id") or "").strip()
+                    pkey = str(m.get("product_key") or "").strip()
+                    stype = str(m.get("section_type") or "").strip()
+                    if not rid or not pkey or not stype:
+                        issues.append("One or more chunks are missing required indexing metadata.")
+                        break
+                    rids.add(rid)
+                    by_product.setdefault(pkey, set()).add(rid)
+                verified_records = len(rids)
+                actual_by_product = {k: len(v) for k, v in by_product.items()}
+
+                if manifest_valid:
+                    m_chunks = manifest.get("chunks_indexed")
+                    m_records = manifest.get("records_indexed")
+                    if not isinstance(m_chunks, int) or m_chunks <= 0 or count != m_chunks:
+                        issues.append(
+                            f"Chunk count mismatch: ChromaDB holds {count}, manifest expects {m_chunks}."
+                        )
+                    if not isinstance(m_records, int) or m_records <= 0 or verified_records != m_records:
+                        issues.append(
+                            f"Record count mismatch: ChromaDB holds {verified_records} records, manifest expects {m_records}."
+                        )
+                    expected_by_product = (
+                        manifest.get("indexed_records_by_product") or manifest.get("records_by_product")
+                    )
+                    if isinstance(expected_by_product, dict) and actual_by_product != expected_by_product:
+                        issues.append(
+                            f"Product distribution mismatch: ChromaDB {actual_by_product} != manifest {expected_by_product}."
+                        )
+
+        expected_model = manifest.get("embedding_model", EMBEDDING_MODEL_NAME) if manifest_valid else EMBEDDING_MODEL_NAME
+        if col is not None and col_meta.get("embedding_model") and col_meta["embedding_model"] != expected_model:
+            issues.append(
+                f"Collection embedding model '{col_meta.get('embedding_model')}' != '{expected_model}'."
+            )
+        if manifest_valid and manifest.get("embedding_model") != EMBEDDING_MODEL_NAME:
+            issues.append(
+                f"Manifest embedding model '{manifest.get('embedding_model')}' != '{EMBEDDING_MODEL_NAME}'."
+            )
+
         source_changed = None
         if manifest.get("source_sha256") and self.source_path.is_file():
             source_changed = hashlib.sha256(self.source_path.read_bytes()).hexdigest() != manifest["source_sha256"]
+
         return {
-            "ready": count > 0,
+            "ready": len(issues) == 0,
+            "readiness_issues": issues,
             "kb_version": self.kb_version,
             "collection_name": self.collection_name,
             "chunk_count": count,
             "records_indexed": manifest.get("records_indexed"),
+            "verified_records_count": verified_records,
             "records_by_product": manifest.get("records_by_product"),
-            "embedding_model": manifest.get("embedding_model", EMBEDDING_MODEL_NAME),
+            "embedding_model": expected_model,
+            "embedding_dimension": actual_dim,
             "built_at": manifest.get("built_at"),
             "source_changed_since_build": source_changed,
         }
 
     def is_ready(self) -> bool:
-        return self.get_collection_count() > 0
+        return bool(self.status()["ready"])
 
     # ------------------------------------------------------------------
     # Retrieval interface (Phase 7 / Phase 8)
@@ -963,7 +1395,10 @@ class KnowledgeBaseManager:
 
     def get_record(self, record_id: str) -> List[Dict[str, Any]]:
         """Returns every stored chunk of a record, in order. No embedding needed."""
-        got = self._get_collection().get(where={"record_id": record_id}, include=["documents", "metadatas"])
+        col = self._get_existing_collection()
+        if col is None:
+            return []
+        got = col.get(where={"record_id": record_id}, include=["documents", "metadatas"])
         rows = [
             {"chunk_id": cid, "text": doc, "metadata": meta}
             for cid, doc, meta in zip(got["ids"], got["documents"], got["metadatas"])
@@ -1015,8 +1450,8 @@ class KnowledgeBaseManager:
         out["product_filter"] = applied
 
         try:
-            collection = self._get_collection()
-            total = collection.count()
+            collection = self._get_existing_collection()
+            total = collection.count() if collection is not None else 0
             if total == 0:
                 out.update(status="kb_empty", message="Knowledge base is empty. Run the Phase 6 build first.",
                            grounding_notice="No knowledge is available. Do not answer from memory.")
@@ -1080,7 +1515,9 @@ class KnowledgeBaseManager:
                 "score": round(score, 4), "similarity": round(similarity, 4), "text": doc,
                 "source_url": meta.get("source_url") or None,
                 "verification_level": meta.get("verification_level"),
-                "route_only": bool(meta.get("route_only")), "limitations": limitations,
+                "route_only": bool(meta.get("route_only")),
+                "interactions_pending": bool(meta.get("interactions_pending")),
+                "limitations": limitations,
             })
             rid = meta.get("record_id")
             if rid not in seen_records:
@@ -1089,7 +1526,9 @@ class KnowledgeBaseManager:
                     "product_key": meta.get("product_key"), "product_name": meta.get("product_name"),
                     "source_url": meta.get("source_url") or None,
                     "verification_level": meta.get("verification_level"),
-                    "route_only": bool(meta.get("route_only")), "limitations": limitations,
+                    "route_only": bool(meta.get("route_only")),
+                    "interactions_pending": bool(meta.get("interactions_pending")),
+                    "limitations": limitations,
                 }
         out["records"] = list(seen_records.values())
         out["answerable"] = True
@@ -1099,11 +1538,22 @@ class KnowledgeBaseManager:
 
         notices = ["Answer only from the retrieved text. Do not add details that are not in it."]
         route_only_records = [r["record_id"] for r in out["records"] if r["route_only"]]
+        interaction_pending_records = [
+            r["record_id"]
+            for r in out["records"]
+            if not r["route_only"] and r["interactions_pending"]
+        ]
         if route_only_records:
             notices.append(
                 "These records document the route/navigation only, not the page content: "
                 + ", ".join(route_only_records)
                 + ". State that the page content is not documented instead of describing it."
+            )
+        if interaction_pending_records:
+            notices.append(
+                "These records document visible UI/content only, while interaction behaviour remains unverified: "
+                + ", ".join(interaction_pending_records)
+                + ". Describe only the documented visible layout and controls, and note that interactions are untested."
             )
         if any(r["limitations"] for r in out["records"]):
             notices.append("Each record lists what is not verified; mention those limits when relevant.")

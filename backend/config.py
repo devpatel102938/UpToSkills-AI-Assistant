@@ -185,6 +185,7 @@ CHROMA_PERSIST_DIR = Path(os.getenv("RAG_CHROMA_DIR", str(DEFAULT_CHROMA_DIR)))
 CHROMA_COLLECTION_NAME = os.getenv("RAG_CHROMA_COLLECTION", "uptoskills_rag")
 
 EMBEDDING_MODEL_NAME = os.getenv("RAG_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+EMBEDDING_DIMENSION = int(os.getenv("RAG_EMBEDDING_DIMENSION", "384"))
 EMBEDDING_DEVICE = os.getenv("RAG_EMBEDDING_DEVICE", "cpu")
 EMBEDDING_BATCH_SIZE = int(os.getenv("RAG_EMBEDDING_BATCH_SIZE", "32"))
 EMBEDDING_NORMALIZE = os.getenv("RAG_EMBEDDING_NORMALIZE", "true").lower() in ("true", "1", "yes")
@@ -192,3 +193,19 @@ EMBEDDING_NORMALIZE = os.getenv("RAG_EMBEDDING_NORMALIZE", "true").lower() in ("
 # Phase 5: Multimodal Ingestion (OCR & Video Transcription)
 TESSERACT_CMD = resolve_tesseract_cmd()
 ENABLE_MULTIMODAL = os.getenv("RAG_ENABLE_MULTIMODAL", "false").lower() in ("true", "1", "yes")
+
+# Phase 6: Curated Platform Knowledge Base (separate collection from Phase 4/5 staging)
+KB_VERSION = os.getenv("RAG_KB_VERSION", "0.4")
+KB_COLLECTION_NAME = os.getenv("RAG_KB_COLLECTION", "uptoskills_kb_v0_4")
+DEFAULT_KB_SOURCE_PATH = BACKEND_DIR.parent / "data" / "UpToSkills_Data_Collection" / "uptoskills_collection.json"
+KB_SOURCE_PATH = Path(
+    os.getenv("UPTOSKILLS_COLLECTION_JSON")
+    or os.getenv("RAG_KB_SOURCE_PATH")
+    or str(DEFAULT_KB_SOURCE_PATH)
+)
+KB_MAX_CHUNK_CHARS = int(os.getenv("RAG_KB_MAX_CHUNK_CHARS", "900"))
+KB_MAX_CHUNK_TOKENS = int(os.getenv("RAG_KB_MAX_CHUNK_TOKENS", "512"))
+KB_MIN_CHUNK_CHARS = int(os.getenv("RAG_KB_MIN_CHUNK_CHARS", "30"))
+KB_MIN_SIMILARITY = float(os.getenv("RAG_KB_MIN_SIMILARITY", "0.25"))
+KB_STRONG_SIMILARITY = float(os.getenv("RAG_KB_STRONG_SIMILARITY", "0.40"))
+KB_MIN_KEYWORD_OVERLAP = float(os.getenv("RAG_KB_MIN_KEYWORD_OVERLAP", "0.34"))

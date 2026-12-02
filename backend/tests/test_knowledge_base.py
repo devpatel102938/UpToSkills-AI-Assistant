@@ -699,15 +699,19 @@ def test_ac9_retrieval_result_has_a_stable_schema(kb):
 
 def test_ac9_module_level_entry_point_works_on_the_persisted_kb(built):
     kb, _ = built
-    get_retriever(
-        persist_dir=kb.persist_dir, collection_name=kb.collection_name,
-        embed_function=hash_embed, min_similarity=0.10, strong_similarity=0.30,
-    )
+    previous = kbmod._default_manager
+    try:
+        get_retriever(
+            persist_dir=kb.persist_dir, collection_name=kb.collection_name,
+            embed_function=hash_embed, min_similarity=0.10, strong_similarity=0.30,
+        )
 
-    result = retrieve_knowledge("InternOps meetings", top_k=2)
+        result = retrieve_knowledge("InternOps meetings", top_k=2)
 
-    assert result["status"] == "ok"
-    assert result["results"][0]["product_key"] == "internops"
+        assert result["status"] == "ok"
+        assert result["results"][0]["product_key"] == "internops"
+    finally:
+        kbmod._default_manager = previous
 
 
 def test_ac9_edge_cases_return_clear_statuses(tmp_path, kb):
@@ -729,3 +733,287 @@ def test_ac9_format_context_gives_the_answer_step_rules_and_sources(kb):
     assert context.startswith("GROUNDING RULES:")
     assert "INTERNOPS-ATTENDANCE-001" in context
     assert KnowledgeBaseManager.format_context(kb.retrieve("recipe for chocolate cake")).lower().startswith("the knowledge base has no documentation")
+
+
+# ======================================================================
+# PR Review Fixes - Privacy, Safe Rebuild, Readiness & Isolation
+# ======================================================================
+
+
+def test_ac2_excludes_and_redacts_personal_names_intern_codes_and_private_account_data(tmp_path):
+    dirty = rec(
+        "I-001",
+        title="Profile for Karina Patel INT-2026-0042",
+        observations={
+            "student_name": "Rohan Verma",
+            "intern_code": "INT-2026-0099",
+            "account_number": "123456789012",
+            "account_balance": "Rs. 4500",
+            "auth_token": "secret-token-value-123",
+            "greeting": "Hey Karina Patel! Welcome to InternOps. Also generic: Hey [display name]!",
+            "profile_summary": (
+                "Intern name: Priya Nair, Intern code: UPS-INT-088, IFSC: HDFC0001234, "
+                "Account balance: ₹5,400, Profile completion: 85%, "
+                "Authorization Bearer abcdef1234567890xyz, password: SuperSecret123, "
+                "jwt eyJhbGciOiJIUzI1NiJ9.payloaddata1234.sigdata12345678."
+            ),
+            "ui_labels": ["First Name", "Last Name", "Intern code", "Display name"],
+        },
+    )
+    dirty["source"]["evidence_file"] = "evidence/private.png"
+    src = make_source(tmp_path, [rec("S-001")], [dirty])
+    kb = make_manager(tmp_path, source=src)
+
+    report = kb.build_knowledge_base()
+    blob = "\n".join(all_chunks(kb)[1])
+
+    assert report.success is True
+    assert report.fields_excluded_for_privacy >= 5
+    assert report.privacy_redactions >= 8
+    for leaked in (
+        "Karina Patel", "Rohan Verma", "Priya Nair",
+        "INT-2026-0042", "INT-2026-0099", "UPS-INT-088",
+        "123456789012", "HDFC0001234", "SuperSecret123",
+        "eyJhbGciOi", "abcdef1234567890xyz", "5,400", "85%", "4500",
+    ):
+        assert leaked not in blob, f"Sensitive value '{leaked}' leaked into stored chunks"
+    # Harmless generic labels and template placeholders remain intact
+    assert "Hey [display name]!" in blob
+    assert "First Name" in blob
+    assert "Intern code" in blob
+
+
+@pytest.mark.parametrize(
+    "leaked_text, expected_kind",
+    [
+        ("Greeting shown as Hey Karina Patel! on dashboard", "personal name"),
+        ("Assigned code INTERN-2026-0042 for attendance tracking", "intern code"),
+        ("Bearer AbCdEf1234567890GhIjKl passed in request header", "bearer token"),
+        ("password: MySecretPassword123 stored in form", "account credential"),
+        ("IFSC code is HDFC0001234 for stipend payout", "IFSC code"),
+    ],
+)
+def test_ac2_privacy_gate_rejects_names_codes_and_account_data(tmp_path, leaked_text, expected_kind):
+    kb = make_manager(tmp_path, source=make_source(tmp_path, [rec("S-001")], [rec("I-001")]))
+    chunk = {
+        "chunk_id": "X::observations::0",
+        "text": f"[Header] x\n{leaked_text}",
+        "metadata": {"estimated_tokens": 30, "record_id": "X"},
+    }
+
+    problems = kb._gate_chunk(chunk, set(), {})
+
+    assert any(p.startswith("privacy") and expected_kind in p for p in problems), problems
+
+
+def test_ac6_failed_rebuild_on_invalid_source_preserves_working_index(tmp_path):
+    src = make_source(tmp_path, [rec("S-001", title="Original Student Feature")], [rec("I-001")])
+    kb = make_manager(tmp_path, source=src)
+    ok_report = kb.build_knowledge_base(rebuild=True)
+    assert ok_report.success is True
+    ids_before = set(all_chunks(kb)[0])
+    manifest_before = kb.manifest_path.read_text(encoding="utf-8")
+
+    # Overwrite source with invalid declared counts and rebuild
+    make_source(
+        tmp_path,
+        [rec("S-001")],
+        [rec("I-001")],
+        declared={"student_application_records": 99, "internops_records": 1, "total_records": 100},
+    )
+    failed_report = kb.build_knowledge_base(rebuild=True)
+
+    assert failed_report.success is False
+    assert set(all_chunks(kb)[0]) == ids_before
+    assert kb.manifest_path.read_text(encoding="utf-8") == manifest_before
+    assert kb.is_ready() is True
+    assert kb.retrieve("Original Student Feature", top_k=3)["status"] == "ok"
+
+
+def test_ac6_failed_rebuild_on_embedding_error_preserves_working_index(tmp_path):
+    src = make_source(tmp_path, [rec("S-001", title="Working Student Feature")], [rec("I-001")])
+    kb = make_manager(tmp_path, source=src)
+    ok_report = kb.build_knowledge_base(rebuild=True)
+    assert ok_report.success is True
+    ids_before = set(all_chunks(kb)[0])
+    manifest_before = kb.manifest_path.read_text(encoding="utf-8")
+
+    # Simulate an embedder crash during rebuild
+    kb._embed_function = lambda _texts: (_ for _ in ()).throw(RuntimeError("embedder offline"))
+    failed_report = kb.build_knowledge_base(rebuild=True)
+
+    assert failed_report.success is False
+    assert any("Embedding failed" in e for e in failed_report.errors)
+    assert set(all_chunks(kb)[0]) == ids_before
+    assert kb.manifest_path.read_text(encoding="utf-8") == manifest_before
+    kb._embed_function = hash_embed
+    assert kb.is_ready() is True
+    assert kb.retrieve("Working Student Feature", top_k=3)["status"] == "ok"
+
+
+def test_ac6_failed_rebuild_on_upsert_error_preserves_working_index(tmp_path, monkeypatch):
+    src = make_source(tmp_path, [rec("S-001", title="Stable Feature")], [rec("I-001")])
+    kb = make_manager(tmp_path, source=src)
+    ok_report = kb.build_knowledge_base(rebuild=True)
+    assert ok_report.success is True
+    ids_before = set(all_chunks(kb)[0])
+    manifest_before = kb.manifest_path.read_text(encoding="utf-8")
+
+    # Update source and fail on first upsert attempt before succeeding during rollback
+    make_source(tmp_path, [rec("S-001", title="Updated Feature"), rec("S-002")], [rec("I-001")])
+    from chromadb.api.models.Collection import Collection
+
+    orig_upsert = Collection.upsert
+    calls = {"n": 0}
+
+    def fail_first_upsert(self, *args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated disk write failure")
+        return orig_upsert(self, *args, **kwargs)
+
+    monkeypatch.setattr(Collection, "upsert", fail_first_upsert)
+    failed_report = kb.build_knowledge_base(rebuild=True)
+
+    assert failed_report.success is False
+    assert any("Indexing failed" in e for e in failed_report.errors)
+    assert set(all_chunks(kb)[0]) == ids_before
+    assert kb.manifest_path.read_text(encoding="utf-8") == manifest_before
+    assert kb.is_ready() is True
+    assert kb.retrieve("Stable Feature", top_k=3)["status"] == "ok"
+
+
+def test_ac8_readiness_checks_verify_actual_index_and_detect_corruption(tmp_path):
+    src = make_source(tmp_path, [rec("S-001")], [rec("I-001")])
+    kb = make_manager(tmp_path, source=src)
+    assert kb.is_ready() is False
+
+    report = kb.build_knowledge_base()
+    assert report.success is True
+    st = kb.status()
+    assert st["ready"] is True
+    assert st["readiness_issues"] == []
+    assert st["verified_records_count"] == 2
+    assert st["chunk_count"] == report.collection_count
+
+    # Deleting a chunk from ChromaDB directly invalidates readiness even with count > 0
+    col = kb._get_existing_collection()
+    victim_id = col.get()["ids"][0]
+    col.delete(ids=[victim_id])
+    assert kb.get_collection_count() > 0
+    st_corrupt = kb.status()
+    assert st_corrupt["ready"] is False
+    assert kb.is_ready() is False
+    assert any("mismatch" in issue.lower() for issue in st_corrupt["readiness_issues"])
+
+    # Rebuild fixes it, then missing manifest invalidates readiness
+    assert kb.build_knowledge_base(rebuild=True).success is True
+    assert kb.is_ready() is True
+    kb.manifest_path.unlink()
+    assert kb.is_ready() is False
+    assert any("manifest" in issue.lower() for issue in kb.status()["readiness_issues"])
+
+
+def test_ac7_real_minilm_persistence_readiness_and_isolation(tmp_path):
+    pytest.importorskip("sentence_transformers")
+    persist_dir = tmp_path / "minilm_isolated"
+    col_name = "test_minilm_persist"
+
+    kb = KnowledgeBaseManager(source_path=_find_source(), persist_dir=persist_dir, collection_name=col_name)
+    report = kb.build_knowledge_base(rebuild=True)
+    assert report.success is True
+    assert report.embedding_dimension == 384
+
+    reloaded = KnowledgeBaseManager(
+        source_path=tmp_path / "nonexistent.json",
+        persist_dir=persist_dir,
+        collection_name=col_name,
+    )
+    st = reloaded.status()
+    assert reloaded.is_ready() is True
+    assert st["ready"] is True
+    assert st["embedding_dimension"] == 384
+    assert st["verified_records_count"] == EXPECTED_TOTAL
+    assert reloaded.retrieve("InternOps ratings scorecard", top_k=3, product="internops")["status"] == "ok"
+    assert reloaded.retrieve("AI Interview practice credits", top_k=3, product="student_app")["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "status_text, expected_level, expected_interactions_pending",
+    [
+        (
+            "authenticated_dashboard_route_identified; visible_my_internships_ui_documented_from_user_screenshot; interactions_pending",
+            "documented_ui",
+            True,
+        ),
+        (
+            "route_identified; visible_panel_controls_documented",
+            "documented_ui",
+            False,
+        ),
+        (
+            "route_and_personal_sidebar_location_confirmed; dedicated_attendance_page_body_not_inspected",
+            "route_only",
+            False,
+        ),
+        (
+            "dashboard_route_identified; authenticated_page_content_not_exposed",
+            "route_only",
+            False,
+        ),
+        (
+            "route_identified_as_ai_assessment_ui_structure_pending_screenshot",
+            "route_only",
+            False,
+        ),
+    ],
+)
+def test_ac5_verification_classifier_distinguishes_route_only_from_documented_ui(
+    status_text, expected_level, expected_interactions_pending
+):
+    assert kbmod._classify_verification(status_text) == expected_level
+    assert kbmod._has_interaction_limitations(status_text) is expected_interactions_pending
+
+
+def test_ac5_my_internships_ui_documented_while_interactions_remain_unverified(kb):
+    # Record-level inspection of UPT-STUDENT-INTERNSHIPS-001
+    chunks = kb.get_record("UPT-STUDENT-INTERNSHIPS-001")
+    assert chunks
+    joined = "\n".join(c["text"] for c in chunks)
+    assert "Page content is not documented" not in joined
+    assert "Do not describe page content" not in joined
+    assert "Application Status" in joined
+    assert "Company" in joined and "Location" in joined
+    assert "Card-style internship record area" in joined
+    assert all(c["metadata"]["verification_level"] == "documented_ui" for c in chunks)
+    assert all(c["metadata"]["route_only"] is False for c in chunks)
+    assert all(c["metadata"]["interactions_pending"] is True for c in chunks)
+
+    # Retrieval + grounding notice check for My Internships
+    res = kb.retrieve(
+        "My Internships Company Location Application Status filters card layout",
+        top_k=3,
+    )
+    assert res["status"] == "ok" and res["answerable"] is True
+    rec_entry = next(r for r in res["records"] if r["record_id"] == "UPT-STUDENT-INTERNSHIPS-001")
+    assert rec_entry["verification_level"] == "documented_ui"
+    assert rec_entry["route_only"] is False
+    assert rec_entry["interactions_pending"] is True
+    assert rec_entry["limitations"]
+
+    notice = res["grounding_notice"]
+    route_only_records = [r["record_id"] for r in res["records"] if r["route_only"]]
+    assert "UPT-STUDENT-INTERNSHIPS-001" not in route_only_records
+    for sent in notice.split("."):
+        if "route/navigation only" in sent.lower():
+            assert "UPT-STUDENT-INTERNSHIPS-001" not in sent
+    assert "visible UI/content only, while interaction behaviour remains unverified" in notice
+    assert "UPT-STUDENT-INTERNSHIPS-001" in notice
+
+    # Genuinely route-only record keeps strict route-only grounding notice
+    att_res = kb.retrieve("What is on the InternOps My Attendance page?", top_k=6)
+    att_rec = next(r for r in att_res["records"] if r["record_id"] == "INTERNOPS-ATTENDANCE-001")
+    assert att_rec["verification_level"] == "route_only"
+    assert att_rec["route_only"] is True
+    assert "route/navigation only" in att_res["grounding_notice"].lower()
+    assert "page content is not documented" in att_res["grounding_notice"].lower()

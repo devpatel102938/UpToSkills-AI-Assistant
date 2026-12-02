@@ -357,17 +357,29 @@ def test_inspector_loads_saved_ocr_without_reextraction(tmp_path):
     from backend.ingestion.validator import FileValidator
     from backend.ingestion.pipeline import IngestionPipeline
     from backend.ingestion.models import DocumentMetadata
+    from backend.ingestion.embeddings import EmbeddingService
+    from backend.ingestion.vector_store import VectorStoreManager
 
     db_path = tmp_path / "metadata.db"
     storage_dir = tmp_path / "storage"
+    chroma_dir = tmp_path / "chroma"
+    chroma_dir.mkdir(parents=True, exist_ok=True)
     metadata_mgr = MetadataManager(db_path=db_path)
     storage_mgr = StorageManager(base_dir=storage_dir)
     validator = FileValidator()
+    emb_svc = EmbeddingService()
+    v_store = VectorStoreManager(
+        persist_dir=chroma_dir,
+        collection_name="test_st_rag",
+        embedding_service=emb_svc,
+    )
 
     pipeline = IngestionPipeline(
         validator=validator,
         storage_manager=storage_mgr,
         metadata_manager=metadata_mgr,
+        embedding_service=emb_svc,
+        vector_store=v_store,
         enable_multimodal=True,
     )
 
