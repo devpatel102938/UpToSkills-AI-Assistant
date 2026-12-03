@@ -209,3 +209,13 @@ KB_MIN_CHUNK_CHARS = int(os.getenv("RAG_KB_MIN_CHUNK_CHARS", "30"))
 KB_MIN_SIMILARITY = float(os.getenv("RAG_KB_MIN_SIMILARITY", "0.25"))
 KB_STRONG_SIMILARITY = float(os.getenv("RAG_KB_STRONG_SIMILARITY", "0.40"))
 KB_MIN_KEYWORD_OVERLAP = float(os.getenv("RAG_KB_MIN_KEYWORD_OVERLAP", "0.34"))
+
+# Phase 7: Query Understanding & Domain Classification
+# Note: thresholds apply to heuristic routing scores in [0.0, 1.0],
+# not calibrated probabilities.
+QUERY_MAX_LENGTH = int(os.getenv("RAG_QUERY_MAX_LENGTH", "1000"))
+QUERY_DOMAIN_CONFIDENCE_THRESHOLD = float(os.getenv("RAG_QUERY_DOMAIN_THRESHOLD", "0.60"))
+QUERY_INTENT_CONFIDENCE_THRESHOLD = float(os.getenv("RAG_QUERY_INTENT_THRESHOLD", "0.55"))
+QUERY_OVERALL_CONFIDENCE_THRESHOLD = float(os.getenv("RAG_QUERY_CONFIDENCE_THRESHOLD", "0.60"))
+QUERY_AMBIGUITY_MARGIN = float(os.getenv("RAG_QUERY_AMBIGUITY_MARGIN", "0.15"))
+QUERY_OUT_OF_DOMAIN_THRESHOLD = float(os.getenv("RAG_QUERY_OOD_THRESHOLD", "0.35"))

@@ -16,6 +16,14 @@ The `backend/ingestion` package implements the enterprise RAG ingestion pipeline
 - **`AudioTranscriber` (`backend/ingestion/audio_transcriber.py`)**: Speech-to-Text transcription via faster-whisper, FFmpeg preprocessing (resampling/conversion to 16kHz mono WAV), timestamped segmented transcript generation, and reusable video-audio extraction utilities.
 - **`IngestionPipeline` (`backend/ingestion/pipeline.py`)**: Orchestrator coordinating validation, deduplication, storage, text extraction, audio transcription, and persistent metadata recording.
 
+## Query Understanding (Phase 7)
+
+The `backend/query` package implements Phase 7 query understanding before Phase 8 semantic retrieval:
+- **`preprocess_query` (`backend/query/preprocessor.py`)**: Preserves original queries, applies NFKC and whitespace normalization, and detects invalid/empty input.
+- **`KnowledgeCatalog` (`backend/query/catalog.py`)**: Reads canonical Phase 6 product, module, alias, and `route_only` metadata directly from `data/UpToSkills_Data_Collection/uptoskills_collection.json`.
+- **`IntentClassifier` & `DomainAndModuleClassifier` (`backend/query/classifier.py`)**: Perform explainable intent classification, Student App vs. InternOps domain routing, module/feature matching, ambiguity/conflict detection, and out-of-domain filtering using single-source thresholds in `backend/config.py`.
+- **`QueryUnderstandingEngine` (`backend/query/understanding.py`)**: Exposes `analyze_query()` returning `QueryAnalysisResult` (see `backend/query/README.md`).
+
 ### Running the Streamlit Interface
 To test and inspect the ingestion pipeline interactively:
 ```bash
