@@ -14,7 +14,7 @@ import logging
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from backend.config import METADATA_DB_PATH
 from backend.ingestion.models import DocumentMetadata
@@ -59,11 +59,14 @@ class MetadataManager:
                     storage_path TEXT NOT NULL,
                     upload_timestamp TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'stored',
-                    metadata_json TEXT
+                    metadata_json TEXT,
+                    owner_user_id TEXT,
+                    session_id TEXT,
+                    visibility TEXT NOT NULL DEFAULT 'private'
                 );
                 """
             )
-            # Create indexes for efficient querying and instant deduplication
+            # Create indexes for efficient querying and instant lookup
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_doc_hash ON document_metadata(sha256_hash);"
             )
@@ -72,6 +75,17 @@ class MetadataManager:
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_doc_timestamp ON document_metadata(upload_timestamp DESC);"
+            )
+
+            # Schema version tracking table for idempotent Phase 8+ migrations
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_at TEXT NOT NULL
+                );
+                """
             )
 
             # Extraction persistence table (created alongside document_metadata
@@ -121,17 +135,104 @@ class MetadataManager:
             )
             conn.commit()
 
-        # Schema migration: add error_message column if upgrading from older DB
-        try:
-            with self._get_connection() as conn:
+        self._migrate_schema()
+
+    def _migrate_schema(self) -> None:
+        """
+        Applies non-destructive, idempotent schema migrations preserving all
+        existing rows, extraction records, and chunks (legacy rows keep owner_user_id=NULL).
+        """
+        with self._get_connection() as conn:
+            ext_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(document_extraction);").fetchall()
+            }
+            if "error_message" not in ext_cols:
                 conn.execute(
                     "ALTER TABLE document_extraction ADD COLUMN error_message TEXT;"
                 )
-                conn.commit()
                 logger.info("DB migration: added error_message column to document_extraction.")
-        except Exception:
-            # Column already exists (OperationalError) — safe to ignore
-            pass
+
+            doc_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(document_metadata);").fetchall()
+            }
+            if "owner_user_id" not in doc_cols:
+                conn.execute("ALTER TABLE document_metadata ADD COLUMN owner_user_id TEXT;")
+                logger.info("DB migration: added owner_user_id column to document_metadata.")
+            if "session_id" not in doc_cols:
+                conn.execute("ALTER TABLE document_metadata ADD COLUMN session_id TEXT;")
+                logger.info("DB migration: added session_id column to document_metadata.")
+            if "visibility" not in doc_cols:
+                conn.execute(
+                    "ALTER TABLE document_metadata ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private';"
+                )
+                logger.info("DB migration: added visibility column to document_metadata.")
+
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_doc_owner ON document_metadata(owner_user_id);"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_doc_owner_hash ON document_metadata(owner_user_id, sha256_hash);"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_doc_owner_session ON document_metadata(owner_user_id, session_id);"
+            )
+
+            # Verify no conflicting owned duplicates exist before enforcing partial unique index.
+            dup_owned = conn.execute(
+                """
+                SELECT owner_user_id, sha256_hash, COUNT(*) AS cnt
+                FROM document_metadata
+                WHERE owner_user_id IS NOT NULL
+                GROUP BY owner_user_id, sha256_hash
+                HAVING cnt > 1
+                LIMIT 1;
+                """
+            ).fetchone()
+            if dup_owned is not None:
+                raise sqlite3.IntegrityError(
+                    "Cannot create partial unique index uq_doc_owner_hash: duplicate "
+                    f"(owner_user_id={dup_owned['owner_user_id']!r}, sha256_hash={dup_owned['sha256_hash']!r}) rows exist."
+                )
+
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_doc_owner_hash
+                ON document_metadata(owner_user_id, sha256_hash)
+                WHERE owner_user_id IS NOT NULL;
+                """
+            )
+            now_iso = datetime.now(timezone.utc).isoformat()
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO schema_migrations (version, description, applied_at)
+                VALUES (?, ?, ?);
+                """,
+                (
+                    1,
+                    "Baseline Phase 1-5 document, extraction, and chunk schema",
+                    now_iso,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO schema_migrations (version, description, applied_at)
+                VALUES (?, ?, ?);
+                """,
+                (
+                    2,
+                    "Phase 8 ownership columns (owner_user_id, session_id, visibility) and partial unique index uq_doc_owner_hash",
+                    now_iso,
+                ),
+            )
+            conn.commit()
+
+    def get_schema_version(self) -> int:
+        """Returns the highest applied schema migration version."""
+        with self._get_connection() as conn:
+            row = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations;").fetchone()
+            return int(row[0]) if row else 0
 
     # ------------------------------------------------------------------
     # Extraction persistence helpers
@@ -283,13 +384,15 @@ class MetadataManager:
 
     def save(self, metadata: DocumentMetadata) -> bool:
         """
-        Inserts or updates a document metadata record.
-        Returns True on success.
+        Inserts or updates a document metadata record safely using
+        ON CONFLICT(document_id) DO UPDATE (never silent INSERT OR REPLACE deletion).
+        Returns True on success; raises sqlite3.IntegrityError if an owned
+        (owner_user_id, sha256_hash) conflict occurs with a different document_id.
         """
         with self._get_connection() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO document_metadata (
+                INSERT INTO document_metadata (
                     document_id,
                     original_filename,
                     safe_filename,
@@ -301,8 +404,26 @@ class MetadataManager:
                     storage_path,
                     upload_timestamp,
                     status,
-                    metadata_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    metadata_json,
+                    owner_user_id,
+                    session_id,
+                    visibility
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(document_id) DO UPDATE SET
+                    original_filename = excluded.original_filename,
+                    safe_filename = excluded.safe_filename,
+                    category = excluded.category,
+                    file_type = excluded.file_type,
+                    mime_type = excluded.mime_type,
+                    file_size_bytes = excluded.file_size_bytes,
+                    sha256_hash = excluded.sha256_hash,
+                    storage_path = excluded.storage_path,
+                    upload_timestamp = excluded.upload_timestamp,
+                    status = excluded.status,
+                    metadata_json = excluded.metadata_json,
+                    owner_user_id = COALESCE(excluded.owner_user_id, document_metadata.owner_user_id),
+                    session_id = COALESCE(excluded.session_id, document_metadata.session_id),
+                    visibility = excluded.visibility;
                 """,
                 (
                     metadata.document_id,
@@ -317,10 +438,117 @@ class MetadataManager:
                     metadata.upload_timestamp,
                     metadata.status,
                     metadata.metadata_json or json.dumps({}),
+                    metadata.owner_user_id,
+                    metadata.session_id,
+                    metadata.visibility or "private",
                 ),
             )
             conn.commit()
             return True
+
+    def claim_document_atomic(
+        self, metadata: DocumentMetadata
+    ) -> Tuple[DocumentMetadata, bool]:
+        """
+        Atomically claims ownership of a new (owner_user_id, sha256_hash) upload
+        inside an explicit BEGIN IMMEDIATE transaction.
+
+        Returns:
+            (claimed_or_existing_metadata, is_new_claim)
+            When is_new_claim is False, returns the already-persisted matching
+            DocumentMetadata for that owner (or legacy unowned scope) without
+            replacing existing document_id or orphaning chunks/vectors.
+        """
+        conn = self._get_connection()
+        conn.isolation_level = None
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            if metadata.owner_user_id is not None:
+                row = conn.execute(
+                    """
+                    SELECT * FROM document_metadata
+                    WHERE owner_user_id = ? AND sha256_hash = ?
+                    LIMIT 1;
+                    """,
+                    (metadata.owner_user_id, metadata.sha256_hash),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT * FROM document_metadata
+                    WHERE owner_user_id IS NULL AND sha256_hash = ?
+                    LIMIT 1;
+                    """,
+                    (metadata.sha256_hash,),
+                ).fetchone()
+
+            if row is not None:
+                conn.execute("ROLLBACK;")
+                return DocumentMetadata(**dict(row)), False
+
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO document_metadata (
+                        document_id,
+                        original_filename,
+                        safe_filename,
+                        category,
+                        file_type,
+                        mime_type,
+                        file_size_bytes,
+                        sha256_hash,
+                        storage_path,
+                        upload_timestamp,
+                        status,
+                        metadata_json,
+                        owner_user_id,
+                        session_id,
+                        visibility
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        metadata.document_id,
+                        metadata.original_filename,
+                        metadata.safe_filename,
+                        metadata.category,
+                        metadata.file_type,
+                        metadata.mime_type,
+                        metadata.file_size_bytes,
+                        metadata.sha256_hash,
+                        metadata.storage_path,
+                        metadata.upload_timestamp,
+                        metadata.status,
+                        metadata.metadata_json or json.dumps({}),
+                        metadata.owner_user_id,
+                        metadata.session_id,
+                        metadata.visibility or "private",
+                    ),
+                )
+                conn.execute("COMMIT;")
+                return metadata, True
+            except sqlite3.IntegrityError:
+                conn.execute("ROLLBACK;")
+                if metadata.owner_user_id is not None:
+                    winner = conn.execute(
+                        """
+                        SELECT * FROM document_metadata
+                        WHERE owner_user_id = ? AND sha256_hash = ?
+                        LIMIT 1;
+                        """,
+                        (metadata.owner_user_id, metadata.sha256_hash),
+                    ).fetchone()
+                    if winner is not None:
+                        return DocumentMetadata(**dict(winner)), False
+                raise
+        except Exception:
+            try:
+                conn.execute("ROLLBACK;")
+            except Exception:
+                pass
+            raise
+        finally:
+            conn.close()
 
     def get_by_id(self, document_id: str) -> Optional[DocumentMetadata]:
         """Fetches metadata by document ID."""
@@ -334,20 +562,118 @@ class MetadataManager:
                 return DocumentMetadata(**dict(row))
         return None
 
-    def get_by_hash(self, sha256_hash: str) -> Optional[DocumentMetadata]:
+    def get_by_hash(
+        self,
+        sha256_hash: str,
+        owner_user_id: Optional[str] = None,
+        legacy_unowned_only: bool = False,
+    ) -> Optional[DocumentMetadata]:
         """
         Fetches an existing document record matching the provided SHA-256 hash.
-        Used for instant duplicate detection.
+
+        - When `owner_user_id` is supplied, deduplication is strictly scoped to
+          that authenticated owner (`owner_user_id = ?`).
+        - When `legacy_unowned_only=True`, restricts to unowned rows
+          (`owner_user_id IS NULL`) so legacy checks never leak owned documents.
+        - Otherwise falls back to legacy unfiltered hash lookup for direct unit checks.
         """
         with self._get_connection() as conn:
-            cursor = conn.execute(
-                "SELECT * FROM document_metadata WHERE sha256_hash = ? LIMIT 1;",
-                (sha256_hash,),
-            )
+            if owner_user_id is not None:
+                cursor = conn.execute(
+                    """
+                    SELECT * FROM document_metadata
+                    WHERE owner_user_id = ? AND sha256_hash = ?
+                    LIMIT 1;
+                    """,
+                    (owner_user_id, sha256_hash),
+                )
+            elif legacy_unowned_only:
+                cursor = conn.execute(
+                    """
+                    SELECT * FROM document_metadata
+                    WHERE owner_user_id IS NULL AND sha256_hash = ?
+                    LIMIT 1;
+                    """,
+                    (sha256_hash,),
+                )
+            else:
+                cursor = conn.execute(
+                    "SELECT * FROM document_metadata WHERE sha256_hash = ? LIMIT 1;",
+                    (sha256_hash,),
+                )
             row = cursor.fetchone()
             if row:
                 return DocumentMetadata(**dict(row))
         return None
+
+    def list_authorized_document_ids(
+        self,
+        owner_user_id: str,
+        session_id: Optional[str] = None,
+        requested_document_ids: Optional[Sequence[str]] = None,
+    ) -> List[str]:
+        """
+        Returns strictly owner-verified document_ids from SQLite.
+        Legacy ownerless rows (owner_user_id IS NULL) are never returned.
+        """
+        clean_uid = (owner_user_id or "").strip()
+        if not clean_uid:
+            return []
+
+        query = (
+            "SELECT document_id FROM document_metadata "
+            "WHERE owner_user_id IS NOT NULL AND owner_user_id = ?"
+        )
+        params: list = [clean_uid]
+
+        if session_id and session_id.strip():
+            query += " AND session_id = ?"
+            params.append(session_id.strip())
+
+        if requested_document_ids is not None:
+            clean_ids = [d.strip() for d in requested_document_ids if d and d.strip()]
+            if not clean_ids:
+                return []
+            placeholders = ",".join("?" for _ in clean_ids)
+            query += f" AND document_id IN ({placeholders})"
+            params.extend(clean_ids)
+
+        query += " ORDER BY upload_timestamp DESC;"
+        with self._get_connection() as conn:
+            rows = conn.execute(query, params).fetchall()
+            return [str(r["document_id"]) for r in rows]
+
+    def authorize_document_ids(
+        self,
+        owner_user_id: str,
+        requested_document_ids: Sequence[str],
+        session_id: Optional[str] = None,
+    ) -> Tuple[List[str], List[str]]:
+        """
+        Validates each requested document ID against SQLite ownership/session scope.
+        Returns (authorized_ids, denied_ids). Missing or unowned IDs appear in denied_ids.
+        """
+        unique_req = list(dict.fromkeys(d.strip() for d in requested_document_ids if d and d.strip()))
+        if not unique_req:
+            return [], []
+        allowed = set(
+            self.list_authorized_document_ids(
+                owner_user_id=owner_user_id,
+                session_id=session_id,
+                requested_document_ids=unique_req,
+            )
+        )
+        authorized = [d for d in unique_req if d in allowed]
+        denied = [d for d in unique_req if d not in allowed]
+        return authorized, denied
+
+    def count_legacy_unowned(self) -> int:
+        """Returns count of quarantined legacy records with owner_user_id IS NULL."""
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM document_metadata WHERE owner_user_id IS NULL;"
+            ).fetchone()
+            return int(row[0]) if row else 0
 
     def list_documents(
         self,
@@ -355,13 +681,23 @@ class MetadataManager:
         search: Optional[str] = None,
         limit: int = 100,
         offset: int = 0,
+        owner_user_id: Optional[str] = None,
+        session_id: Optional[str] = None,
     ) -> List[DocumentMetadata]:
         """
         Returns a paginated list of documents with optional filtering by
-        category and text search on original filename or document_id.
+        category, search term, owner_user_id, and session_id.
         """
         query = "SELECT * FROM document_metadata WHERE 1=1"
         params: list = []
+
+        if owner_user_id is not None:
+            query += " AND owner_user_id IS NOT NULL AND owner_user_id = ?"
+            params.append(owner_user_id)
+
+        if session_id is not None:
+            query += " AND session_id = ?"
+            params.append(session_id)
 
         if category and category.lower() != "all":
             query += " AND category = ?"

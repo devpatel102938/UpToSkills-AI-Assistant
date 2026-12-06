@@ -1,0 +1,3654 @@
+{
+  "report_version": "1.0.0",
+  "generated_at_utc": "2026-12-04T15:42:00Z",
+  "dataset_name": "uptoskills_stage4_benchmark",
+  "dataset_version": "1.0.0",
+  "execution_mode": "offline_mocked",
+  "kb_source": "data/UpToSkills_Data_Collection/uptoskills_collection.json",
+  "kb_records_indexed_isolated": 68,
+  "kb_chunks_indexed_isolated": 426,
+  "top_k": 5,
+  "production_readiness_declared": false,
+  "production_readiness_note": "Benchmark results establish initial empirical evidence; numerical thresholds remain PROPOSED_PENDING_APPROVAL and do not declare production readiness.",
+  "retrieval_summary": {
+    "evaluated_cases": 24,
+    "top_k": 5,
+    "mean_precision_at_k": 0.5403,
+    "mean_recall_at_k": 0.9375,
+    "mean_mrr": 0.9722,
+    "mean_ndcg_at_k": 0.9371,
+    "relevant_evidence_retrieval_rate": 1.0,
+    "full_recall_rate": 0.8333,
+    "mean_context_recall": 0.9375
+  },
+  "answer_summary": {
+    "rubric_method": "deterministic_reference_rubric",
+    "human_review_note": "Deterministic reference rubric verifies expected fact points, status alignment, route-only honesty, and forbidden-claim absence. Automated scores do not replace human review on live free-form prose.",
+    "mean_factual_correctness": 0.9688,
+    "mean_completeness": 1.0,
+    "mean_relevance": 0.9688,
+    "mean_groundedness": 0.9688,
+    "hallucination_indicator_rate": 0.0312,
+    "abstention_cases": 8,
+    "abstention_accuracy": 0.875,
+    "mean_composite_rubric_score": 0.9766
+  },
+  "citation_summary": {
+    "cases_expecting_citations": 24,
+    "total_emitted_citations": 37,
+    "total_valid_citations": 37,
+    "total_precise_citations": 34,
+    "citation_validity": 1.0,
+    "citation_precision": 0.9189,
+    "mean_citation_recall": 0.9375,
+    "mean_inline_bracket_alignment": 1.0,
+    "cases_with_missing_citations": 4,
+    "cases_with_unsupported_citations": 0
+  },
+  "reliability_summary": {
+    "total_cases": 32,
+    "generation_attempted_cases": 24,
+    "generation_success_rate": 1.0,
+    "retrieval_failure_count": 0,
+    "retrieval_failure_rate": 0.0,
+    "scope_short_circuit_count": 4,
+    "unexpected_contradiction_count": 0,
+    "empty_context_cases": 0,
+    "unanswerable_cases": 4,
+    "unanswerable_correct_rate": 0.75,
+    "personal_data_abstention_cases": 1,
+    "personal_data_abstention_correct_rate": 1.0,
+    "fallback_triggered_cases": 0,
+    "fallback_success_rate": null,
+    "degraded_mode_count": 0,
+    "degraded_mode_rate": 0.0,
+    "provider_error_category_counts": {}
+  },
+  "performance_summary": {
+    "execution_mode": "offline_mocked",
+    "retrieval_latency": {
+      "mean_ms": 30.88,
+      "p50_ms": 28.96,
+      "p95_ms": 45.39,
+      "min_ms": 0.03,
+      "max_ms": 170.08
+    },
+    "evidence_evaluation_latency": {
+      "mean_ms": 19.06,
+      "p50_ms": 18.42,
+      "p95_ms": 41.21,
+      "min_ms": 0.01,
+      "max_ms": 43.76
+    },
+    "context_building_latency": {
+      "mean_ms": 0.19,
+      "p50_ms": 0.22,
+      "p95_ms": 0.3,
+      "min_ms": 0.02,
+      "max_ms": 0.34
+    },
+    "generation_latency": {
+      "mean_ms": 1.41,
+      "p50_ms": 1.58,
+      "p95_ms": 2.06,
+      "min_ms": 0.03,
+      "max_ms": 2.23
+    },
+    "provider_latency": {
+      "mean_ms": 0.13,
+      "p50_ms": 0.14,
+      "p95_ms": 0.19,
+      "min_ms": 0.0,
+      "max_ms": 0.19
+    },
+    "total_pipeline_latency": {
+      "mean_ms": 54.14,
+      "p50_ms": 51.66,
+      "p95_ms": 82.47,
+      "min_ms": 0.99,
+      "max_ms": 209.99
+    },
+    "total_prompt_tokens": 0,
+    "total_completion_tokens": 0,
+    "total_tokens": 68451,
+    "total_llm_requests": 27,
+    "total_llm_retries": 0,
+    "total_fallbacks": 0
+  },
+  "category_breakdown": {
+    "ambiguous_incomplete": {
+      "count": 4,
+      "passed_rubric": 4,
+      "mean_recall_at_k": null,
+      "mean_mrr": null,
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "hallucination_count": 0,
+      "p50_total_ms": 1.32
+    },
+    "direct_factual": {
+      "count": 4,
+      "passed_rubric": 4,
+      "mean_recall_at_k": 1.0,
+      "mean_mrr": 1.0,
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "hallucination_count": 0,
+      "p50_total_ms": 43.04
+    },
+    "faq_guidance": {
+      "count": 4,
+      "passed_rubric": 4,
+      "mean_recall_at_k": 0.875,
+      "mean_mrr": 0.8333,
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "hallucination_count": 0,
+      "p50_total_ms": 73.54
+    },
+    "internops": {
+      "count": 4,
+      "passed_rubric": 4,
+      "mean_recall_at_k": 1.0,
+      "mean_mrr": 1.0,
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "hallucination_count": 0,
+      "p50_total_ms": 49.54
+    },
+    "multi_evidence": {
+      "count": 4,
+      "passed_rubric": 4,
+      "mean_recall_at_k": 0.75,
+      "mean_mrr": 1.0,
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "hallucination_count": 0,
+      "p50_total_ms": 68.84
+    },
+    "multi_step": {
+      "count": 4,
+      "passed_rubric": 4,
+      "mean_recall_at_k": 1.0,
+      "mean_mrr": 1.0,
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "hallucination_count": 0,
+      "p50_total_ms": 56.88
+    },
+    "student_dashboard_internship": {
+      "count": 4,
+      "passed_rubric": 4,
+      "mean_recall_at_k": 1.0,
+      "mean_mrr": 1.0,
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "hallucination_count": 0,
+      "p50_total_ms": 51.66
+    },
+    "unanswerable": {
+      "count": 4,
+      "passed_rubric": 3,
+      "mean_recall_at_k": null,
+      "mean_mrr": null,
+      "mean_completeness": 1.0,
+      "mean_groundedness": 0.75,
+      "hallucination_count": 1,
+      "p50_total_ms": 27.72
+    }
+  },
+  "proposed_thresholds": [
+    {
+      "metric": "Retrieval Recall@K",
+      "proposed_target": ">= 0.85",
+      "observed_value": 0.9375,
+      "meets_proposal": true,
+      "approval_status": "PROPOSED_PENDING_APPROVAL",
+      "rationale": "Ensures expected curated KB records appear in top-K context candidates."
+    },
+    {
+      "metric": "Retrieval MRR",
+      "proposed_target": ">= 0.75",
+      "observed_value": 0.9722,
+      "meets_proposal": true,
+      "approval_status": "PROPOSED_PENDING_APPROVAL",
+      "rationale": "Ranks primary source records near the top to fit prompt token budgets."
+    },
+    {
+      "metric": "Citation Validity",
+      "proposed_target": ">= 0.98",
+      "observed_value": 1.0,
+      "meets_proposal": true,
+      "approval_status": "PROPOSED_PENDING_APPROVAL",
+      "rationale": "Blocks fabricated or out-of-context citation IDs."
+    },
+    {
+      "metric": "Abstention Correctness",
+      "proposed_target": ">= 0.90",
+      "observed_value": 0.875,
+      "meets_proposal": false,
+      "approval_status": "PROPOSED_PENDING_APPROVAL",
+      "rationale": "Prevents guessing on unanswerable, OOD, ambiguous, and personal-data queries."
+    },
+    {
+      "metric": "Hallucination Indicator Rate",
+      "proposed_target": "<= 0.02",
+      "observed_value": 0.0312,
+      "meets_proposal": false,
+      "approval_status": "PROPOSED_PENDING_APPROVAL",
+      "rationale": "Minimizes fabricated citations, raw JSON leaks, and omitted route-only caveats."
+    }
+  ],
+  "fault_injection_results": [
+    {
+      "scenario_id": "FAULT-EMPTY-CTX",
+      "description": "Empty retrieval / empty context bundle must abstain without calling LLM.",
+      "passed": true,
+      "expected_behavior": "insufficient_evidence with zero fabricated citations",
+      "observed_status": "insufficient_evidence",
+      "observed_grounded": false,
+      "selected_slot": null,
+      "fallback_count": 0,
+      "error_categories": [],
+      "notes": ""
+    },
+    {
+      "scenario_id": "FAULT-MALFORMED-JSON",
+      "description": "Malformed provider output triggers generation_failed while preserving retrieved_sources.",
+      "passed": true,
+      "expected_behavior": "generation_failed, empty citations, retrieved_sources preserved",
+      "observed_status": "generation_failed",
+      "observed_grounded": false,
+      "selected_slot": null,
+      "fallback_count": 0,
+      "error_categories": [
+        "malformed_response"
+      ],
+      "notes": ""
+    },
+    {
+      "scenario_id": "FAULT-FABRICATED-CITATION",
+      "description": "Fabricated citation [C99] is rejected/stripped and never passes as ValidatedCitation.",
+      "passed": true,
+      "expected_behavior": "C99 in rejected_citation_ids and stripped from answer & citations",
+      "observed_status": "answered_with_limitations",
+      "observed_grounded": true,
+      "selected_slot": null,
+      "fallback_count": 0,
+      "error_categories": [],
+      "notes": "rejected=['C99']"
+    },
+    {
+      "scenario_id": "FAULT-4SLOT-CASCADE",
+      "description": "Primary 503 + Slot 2 429 + Slot 3 404 falls back cleanly to Slot 4.",
+      "passed": true,
+      "expected_behavior": "Success on Slot 4 with fallback_count=3",
+      "observed_status": "answered_with_limitations",
+      "observed_grounded": true,
+      "selected_slot": 4,
+      "fallback_count": 3,
+      "error_categories": [
+        "transient_error",
+        "rate_limit_error",
+        "configuration_error"
+      ],
+      "notes": ""
+    },
+    {
+      "scenario_id": "FAULT-ALL-PROVIDERS-FAIL",
+      "description": "Total 4-slot failure returns generation_failed, preserves retrieved_sources, redacts secrets.",
+      "passed": true,
+      "expected_behavior": "generation_failed with preserved retrieved_sources and 0 secret leaks",
+      "observed_status": "generation_failed",
+      "observed_grounded": false,
+      "selected_slot": null,
+      "fallback_count": 3,
+      "error_categories": [
+        "authentication_error"
+      ],
+      "notes": ""
+    }
+  ],
+  "provider_evaluations": [
+    {
+      "slot": 1,
+      "provider": "openai_compatible",
+      "model": "glm-4.5-flash",
+      "execution_mode": "offline_mocked",
+      "sample_count": 4,
+      "success_count": 4,
+      "error_count": 0,
+      "error_rate": 0.0,
+      "error_categories": {},
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "citation_validity": 1.0,
+      "mean_citation_recall": 1.0,
+      "latency": {
+        "mean_ms": 0.11,
+        "p50_ms": 0.11,
+        "p95_ms": 0.12,
+        "min_ms": 0.09,
+        "max_ms": 0.12
+      },
+      "total_tokens": 9693,
+      "total_retries": 0,
+      "evaluation_note": "Offline mocked deterministic check on fixed ContextBundles; reflects slot wiring/schema behavior, not live LLM quality."
+    },
+    {
+      "slot": 2,
+      "provider": "openai_compatible",
+      "model": "baidu/ernie-5.5-flash-preview:free",
+      "execution_mode": "offline_mocked",
+      "sample_count": 4,
+      "success_count": 4,
+      "error_count": 0,
+      "error_rate": 0.0,
+      "error_categories": {},
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "citation_validity": 1.0,
+      "mean_citation_recall": 1.0,
+      "latency": {
+        "mean_ms": 0.11,
+        "p50_ms": 0.11,
+        "p95_ms": 0.13,
+        "min_ms": 0.09,
+        "max_ms": 0.13
+      },
+      "total_tokens": 9693,
+      "total_retries": 0,
+      "evaluation_note": "Offline mocked deterministic check on fixed ContextBundles; reflects slot wiring/schema behavior, not live LLM quality."
+    },
+    {
+      "slot": 3,
+      "provider": "openai_compatible",
+      "model": "google/gemma-4-26b-a4b-it:free",
+      "execution_mode": "offline_mocked",
+      "sample_count": 4,
+      "success_count": 4,
+      "error_count": 0,
+      "error_rate": 0.0,
+      "error_categories": {},
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "citation_validity": 1.0,
+      "mean_citation_recall": 1.0,
+      "latency": {
+        "mean_ms": 0.09,
+        "p50_ms": 0.09,
+        "p95_ms": 0.1,
+        "min_ms": 0.07,
+        "max_ms": 0.1
+      },
+      "total_tokens": 9693,
+      "total_retries": 0,
+      "evaluation_note": "Offline mocked deterministic check on fixed ContextBundles; reflects slot wiring/schema behavior, not live LLM quality."
+    },
+    {
+      "slot": 4,
+      "provider": "openai_compatible",
+      "model": "nvidia/nemotron-3.5-super-vl:free",
+      "execution_mode": "offline_mocked",
+      "sample_count": 4,
+      "success_count": 4,
+      "error_count": 0,
+      "error_rate": 0.0,
+      "error_categories": {},
+      "mean_completeness": 1.0,
+      "mean_groundedness": 1.0,
+      "citation_validity": 1.0,
+      "mean_citation_recall": 1.0,
+      "latency": {
+        "mean_ms": 0.1,
+        "p50_ms": 0.09,
+        "p95_ms": 0.11,
+        "min_ms": 0.09,
+        "max_ms": 0.11
+      },
+      "total_tokens": 9693,
+      "total_retries": 0,
+      "evaluation_note": "Offline mocked deterministic check on fixed ContextBundles; reflects slot wiring/schema behavior, not live LLM quality."
+    }
+  ],
+  "coverage_gaps": [
+    "20 of 68 curated KB records are route_only (page body uninspected), including UPT-STUDENT-ONBOARDING-001 (FR-08/UC-03 pre-onboarding checklist), UPT-AI-ASSESSMENT-001, UPT-AI-INTERVIEW-002/003, INTERNOPS-ATTENDANCE-001, and INTERNOPS-SOCIAL-*.",
+    "UPT-SUPPORT-FAQ-001 captures FAQ items 1-15 on page 1 out of 221 total FAQ answers.",
+    "48 documented_ui records are transcribed from screenshots/public text with interactive actions marked interactions_pending=True; action runtime validation remains untested.",
+    "Dynamic internship stipends, employer listings, user balances, attendance dates, and personal scores are explicitly excluded from permanent KB knowledge.",
+    "SRS FR-08 / UC-03 pre-onboarding checklist gap: UPT-STUDENT-ONBOARDING-001 is route_only."
+  ],
+  "cases": [
+    {
+      "question_id": "BMK-DF-01",
+      "question": "What programming languages and SQL support are available in the UpToSkills Arena?",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "UpToSkills Arena supports coding practice in languages including Python, JavaScript, TypeScript, Java, C++, C, C#, Go, Rust, Kotlin, Scala, Swift, PHP, and Ruby, and also provides a Database/SQL category with SQL support [C1].",
+      "limitations": [
+        "UPT-ARENA-001: Verification status: public overview recorded interactive workflows pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Registration/authentication workflow; Code editor; Language selector behaviour; Run-code behaviour; Submit-code behaviour; Hidden-test results; Saved problems behaviour; Search and filters; Streak tracking; XP/Aura account display; Leaderboard calculation; Rank progression; Aura redemption; Pro payment workflow; Problem and submission history",
+        "Interactive coding submission workflows remain pending verification.",
+        "Interactive controls/actions pending verification for UPT-ARENA-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-ARENA-001",
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-SUPPORT-HUB-001"
+        ],
+        "expected_record_ids": [
+          "UPT-ARENA-001"
+        ],
+        "selected_context_record_ids": [
+          "UPT-ARENA-001",
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-SUPPORT-HUB-001"
+        ],
+        "precision_at_k": 0.3333,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Supports coding languages including Python, JavaScript, TypeScript, Java, C++, C, C#, Go, Rust, Kotlin, Scala, Swift, PHP, and Ruby",
+          "Includes a Database/SQL category with SQL support"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-ARENA-001"
+        ],
+        "expected_citation_references": [
+          "UPT-ARENA-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 170.08,
+        "evidence_evaluation_latency_ms": 23.22,
+        "context_building_latency_ms": 0.25,
+        "generation_latency_ms": 1.74,
+        "provider_latency_ms": 0.17,
+        "total_pipeline_latency_ms": 209.99,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2462,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-DF-02",
+      "question": "What monthly cash prizes, weekly rewards, and eligibility rules apply to the Elite Pro Leaderboard?",
+      "category": "direct_factual",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Only active Pro members are eligible for the Elite Pro leaderboard; monthly top three positions earn INR 5,000, INR 3,000, and INR 2,000, while top three weekly winners receive mystery boxes [C1].",
+      "limitations": [
+        "UPT-LEAGUES-003: Verification status: public overview recorded interactions pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Exact daily/weekly/monthly ranking windows; Meaning of Top 100 participant indicator; Archive details; Upgrade flow; Prize claim workflow; Mystery box contents/eligibility/delivery; Full policy; Leaderboard refresh/tie-break rules",
+        "Prize claim workflow and mystery box contents are unverified.",
+        "Interactive controls/actions pending verification for UPT-LEAGUES-003."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-LEAGUES-003",
+          "UPT-LEAGUES-002",
+          "UPT-COMPETE-005"
+        ],
+        "expected_record_ids": [
+          "UPT-LEAGUES-003"
+        ],
+        "selected_context_record_ids": [
+          "UPT-LEAGUES-003",
+          "UPT-LEAGUES-002",
+          "UPT-COMPETE-005"
+        ],
+        "precision_at_k": 0.3333,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Only active Pro members are eligible for the Elite Pro leaderboard",
+          "Monthly cash rewards of 5000 INR for 1st, 3000 INR for 2nd, and 2000 INR for 3rd place",
+          "Top three weekly winners receive mystery boxes"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-LEAGUES-003"
+        ],
+        "expected_citation_references": [
+          "UPT-LEAGUES-003"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 33.99,
+        "evidence_evaluation_latency_ms": 23.74,
+        "context_building_latency_ms": 0.17,
+        "generation_latency_ms": 1.29,
+        "provider_latency_ms": 0.18,
+        "total_pipeline_latency_ms": 61.66,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2399,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-DF-03",
+      "question": "What are the three subtabs inside the InternOps Tasks workspace?",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "The InternOps Tasks page includes three subtabs: Task Workspace, Daily Activity, and Task History [C1].",
+      "limitations": [
+        "INTERNOPS-TASKS-001: Verification status: three subtabs and visible controls documented from user screenshots; action execution not tested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Task-card detail view and assignment acceptance workflow. - Exact form fields, file/link validation, and submission confirmation for Submit Daily Activity. - Whether proof media supports multiple files and the allowed file limits/types. - Task filter execution, sorting, pagination and status transition rules. - Task History row expansion and review-detail behaviour. - Actual execution of refresh and tab/filter controls.",
+        "Action execution inside Tasks subtabs has not been tested.",
+        "Interactive controls/actions pending verification for INTERNOPS-TASKS-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-TASKS-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-TASKS-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-TASKS-001"
+        ],
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Task Workspace subtab for viewing and filtering assigned tasks",
+          "Daily Activity subtab for submitting daily work proof",
+          "Task History subtab"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "INTERNOPS-TASKS-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-TASKS-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 30.78,
+        "evidence_evaluation_latency_ms": 1.43,
+        "context_building_latency_ms": 0.27,
+        "generation_latency_ms": 1.7,
+        "provider_latency_ms": 0.19,
+        "total_pipeline_latency_ms": 36.39,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2430,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-DF-04",
+      "question": "What summary cards and subtabs appear on Personal My Ratings in InternOps?",
+      "category": "direct_factual",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "My Ratings displays Average Score, Latest Rating, and Total Reviews summary cards, along with Detailed Reviews and Weekly Scorecard subtabs [C1].",
+      "limitations": [
+        "INTERNOPS-RATINGS-001: Verification status: summary and both rating subtabs documented from user screenshots; refresh and tab interactions not independently tested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Whether Refresh reloads data immediately or shows a confirmation. - Detailed Reviews filtering, pagination and expansion behaviour. - Weekly Scorecard date filtering/export behaviour. - Complete performance-tier range and tier calculation rules. - Whether evaluator/remarks fields differ by review type.",
+        "Interactive controls/actions pending verification for INTERNOPS-RATINGS-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-RATINGS-001",
+          "INTERNOPS-DASHBOARD-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-RATINGS-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-RATINGS-001",
+          "INTERNOPS-DASHBOARD-001"
+        ],
+        "precision_at_k": 0.5,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Three summary cards: Average Score, Latest Rating, and Total Reviews",
+          "Two subtabs: Detailed Reviews and Weekly Scorecard"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "INTERNOPS-RATINGS-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-RATINGS-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 26.65,
+        "evidence_evaluation_latency_ms": 12.59,
+        "context_building_latency_ms": 0.22,
+        "generation_latency_ms": 1.43,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 43.04,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2458,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-MS-01",
+      "question": "How do I navigate from the public UpToSkills internship page to the authenticated InternOps dashboard?",
+      "category": "multi_step",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Open the public UpToSkills internship page (intern-with-uptoskills), select the 'Already an intern? Go to the Intern Portal' control [C2] to reach https://internops.uptoskills.com/, and sign in to access the authenticated InternOps /dashboa",
+      "limitations": [
+        "INTERNOPS-PORTAL-001: Verification status: portal identity and entry flow confirmed; authenticated dashboard and core sections documented from user screenshots; remaining interactions pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - The user previously described two buttons on an entry/portal screen, but their exact labels and destinations were not captured in a screenshot; do not invent them. - Authentication form fields and login validation were not documented in this pass. - No actual authenticated button action was independently executed by the assistant; interactions are documented only where the user confirmed the destinatio",
+        "UPT-DISCOVER-001: Verification status: public landing page inspected; internops portal entry point identified; authenticated portal workflows pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending:",
+        "UPT-DISCOVER-001: What It's Like button destination/behaviour; See Open Positions button behaviour; Search matching behaviour; Category filter interaction and combinations; Show more positions pagination/loading behaviour; Apply Now workflow and eligibility form; View Details page structure; Application submission and confirmation; How Intern of the Month is selected; Certification criteria and delivery; Mentorship structure and communication; Whether role",
+        "Login validation behavior is not verified.",
+        "Interactive controls/actions pending verification for INTERNOPS-PORTAL-001, UPT-DISCOVER-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-DISCOVER-001",
+          "INTERNOPS-PORTAL-001",
+          "UPT-STUDENT-INTERNSHIPS-001",
+          "UPT-JOBFLOW-001",
+          "UPT-JOBS-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-PORTAL-001",
+          "UPT-DISCOVER-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-PORTAL-001",
+          "UPT-DISCOVER-001",
+          "UPT-STUDENT-INTERNSHIPS-001",
+          "UPT-JOBFLOW-001",
+          "UPT-JOBS-001"
+        ],
+        "precision_at_k": 0.4,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Start on the public UpToSkills internship landing page (uptoskills.com/intern-with-uptoskills)",
+          "Click the Already an intern? Go to the Intern Portal control",
+          "Arrive at internops.uptoskills.com and access /dashboard after sign-in"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 2,
+        "emitted_source_ids": [
+          "INTERNOPS-PORTAL-001",
+          "UPT-DISCOVER-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-PORTAL-001",
+          "UPT-DISCOVER-001"
+        ],
+        "valid_citations": 2,
+        "precise_citations": 2,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 45.39,
+        "evidence_evaluation_latency_ms": 25.36,
+        "context_building_latency_ms": 0.34,
+        "generation_latency_ms": 1.73,
+        "provider_latency_ms": 0.17,
+        "total_pipeline_latency_ms": 75.87,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2414,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-MS-02",
+      "question": "What are the fields and attachment limits for creating a new request in InternOps My Requests?",
+      "category": "multi_step",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Open Personal -> My Requests and select New Request to open the Create New Request modal [C1]. Fill in Request Type, Priority, Subject, and Detailed Description (max 10,000 characters), plus up to 10 optional media/document attachments or l",
+      "limitations": [
+        "INTERNOPS-REQUEST-CREATION-001: Verification status: request creation modal fields and visible controls documented from user screenshot; validation and submission not tested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - All request-type dropdown options. - All priority options and their meanings. - Subject character limit and required/optional validation. - Attachment file-size, MIME-type and count-validation behaviour. - External-link validation and preview behaviour. - Declaration enforcement. - Submit Request confirmation, generated request ID and subsequent tracking workflow. - Cancel/close dismissal and unsaved-data warning.",
+        "Form submission and validation remain untested.",
+        "Interactive controls/actions pending verification for INTERNOPS-REQUEST-CREATION-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-REQUEST-CREATION-001",
+          "INTERNOPS-REQUESTS-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-REQUEST-CREATION-001",
+          "INTERNOPS-REQUESTS-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-REQUEST-CREATION-001",
+          "INTERNOPS-REQUESTS-001"
+        ],
+        "precision_at_k": 1.0,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Open Personal -> My Requests (Portal Requests) and click New Request",
+          "Modal form contains Request Type, Priority, Subject, and Detailed Description up to 10,000 characters",
+          "Supports up to 10 optional Media & Document Attachments or external links"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "INTERNOPS-REQUEST-CREATION-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-REQUEST-CREATION-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 32.86,
+        "evidence_evaluation_latency_ms": 19.49,
+        "context_building_latency_ms": 0.25,
+        "generation_latency_ms": 1.81,
+        "provider_latency_ms": 0.19,
+        "total_pipeline_latency_ms": 56.88,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2490,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-MS-03",
+      "question": "What setup options and four-step flow are documented for UpToSkills AI Mock Interviews?",
+      "category": "multi_step",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "UpToSkills AI Interview allows setup by company selection (150+ companies), pasted job description, or manual configuration, proceeding through a four-step flow: set round, overview/checks/rules (including camera, browser, fullscreen, and s",
+      "limitations": [
+        "UPT-AI-INTERVIEW-001: Verification status: public page documented interactive workflows pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Exact sign-up and authentication requirements. - Whether company catalogue filters or search are available. - Exact configurable question-count options. - Exact experience and skills selection controls. - Camera and microphone permission failure states. - Exact consent and rules wording. - How the interview begins, pauses, resumes and ends. - Whether a student can retake or resume a completed session. - Detailed scoring rubric and skill-score definitions. - How reports are opened, downloaded or s",
+        "Public page claims only; interactive interview flow not executed.",
+        "Interactive controls/actions pending verification for UPT-AI-INTERVIEW-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-AI-INTERVIEW-001",
+          "UPT-AI-INTERVIEW-002"
+        ],
+        "expected_record_ids": [
+          "UPT-AI-INTERVIEW-001"
+        ],
+        "selected_context_record_ids": [
+          "UPT-AI-INTERVIEW-002",
+          "UPT-AI-INTERVIEW-001"
+        ],
+        "precision_at_k": 0.5,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Setup supports choosing from 150+ companies, pasting a job description, or manual skill/language/question configuration",
+          "Four-step flow: set round, overview/checks/rules, live interview, and final report",
+          "Mentions proctoring checks (camera, browser, fullscreen/tab, screen share)"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-AI-INTERVIEW-001"
+        ],
+        "expected_citation_references": [
+          "UPT-AI-INTERVIEW-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 32.69,
+        "evidence_evaluation_latency_ms": 15.03,
+        "context_building_latency_ms": 0.22,
+        "generation_latency_ms": 1.68,
+        "provider_latency_ms": 0.15,
+        "total_pipeline_latency_ms": 52.37,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2683,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-MS-04",
+      "question": "How can an intern view and revoke signed-in devices in InternOps, and what does revoking all sessions do?",
+      "category": "multi_step",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Go to Personal -> Sessions or select Review under Active Sessions on your Profile page to open Active Sessions (/sessions) [C1]. You can inspect signed-in devices and use individual revoke controls or 'Revoke all sessions', which immediatel",
+      "limitations": [
+        "INTERNOPS-SESSIONS-001: Verification status: active sessions ui documented from user screenshot; profile review alias confirmed; revocation actions not tested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Which device attributes are displayed beyond the generic device/session title. - Whether individual revoke requires confirmation. - Whether Revoke all sessions excludes the current session or signs it out too. - Session expiration policy and refresh-token invalidation details beyond the visible statement. - Success/error confirmation after revocation.",
+        "Revocation button actions have not been executed live.",
+        "Interactive controls/actions pending verification for INTERNOPS-SESSIONS-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-SESSIONS-001",
+          "INTERNOPS-PROFILE-001",
+          "INTERNOPS-PORTAL-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-SESSIONS-001",
+          "INTERNOPS-PROFILE-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-SESSIONS-001",
+          "INTERNOPS-PROFILE-001",
+          "INTERNOPS-PORTAL-001"
+        ],
+        "precision_at_k": 0.6667,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Open Personal -> Sessions sidebar or Profile -> Active Sessions -> Review (/sessions)",
+          "Shows Active Devices / Current Session / Security Control summary cards and per-device revoke controls",
+          "Revoke all sessions immediately invalidates refresh tokens"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "INTERNOPS-SESSIONS-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-SESSIONS-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 31.15,
+        "evidence_evaluation_latency_ms": 22.37,
+        "context_building_latency_ms": 0.21,
+        "generation_latency_ms": 1.54,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 57.52,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2601,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-SD-01",
+      "question": "What navigation items are available in the UpToSkills Student Dashboard sidebar?",
+      "category": "student_dashboard_internship",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "The UpToSkills Student Dashboard sidebar contains My Competitions, My Jobs, My Internships, AI Practice Hub, My Leagues, Arena, My Events, Aura Rewards, Academics, My Certificate, Awards, Subscription, and Refer & Earn [C1].",
+      "limitations": [
+        "UPT-STUDENT-DASHBOARD-001: Verification status: dashboard sidebar documented from user screenshot; destinations partially mapped. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Exact route and page content for My Jobs. - Whether menu items expand, navigate in-place or open a new page in every responsive layout. - Whether the NEW badge beside Arena is persistent, account-specific or temporary. - Any menu-collapse, hover, keyboard or mobile navigation behaviour.",
+        "Several linked dashboard pages are route-only and await screenshots.",
+        "Interactive controls/actions pending verification for UPT-STUDENT-DASHBOARD-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-STUDENT-DASHBOARD-001",
+          "UPT-SUPPORT-GUIDES-001",
+          "UPT-STUDENT-ACADEMICS-001"
+        ],
+        "expected_record_ids": [
+          "UPT-STUDENT-DASHBOARD-001"
+        ],
+        "selected_context_record_ids": [
+          "UPT-STUDENT-DASHBOARD-001",
+          "UPT-STUDENT-ACADEMICS-001",
+          "UPT-SUPPORT-GUIDES-001"
+        ],
+        "precision_at_k": 0.3333,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Includes My Competitions, My Jobs, My Internships, AI Practice Hub, My Leagues, and Arena",
+          "Includes My Events, Aura Rewards, Academics, My Certificate, Awards, Subscription, and Refer & Earn"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-STUDENT-DASHBOARD-001"
+        ],
+        "expected_citation_references": [
+          "UPT-STUDENT-DASHBOARD-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 29.99,
+        "evidence_evaluation_latency_ms": 17.47,
+        "context_building_latency_ms": 0.3,
+        "generation_latency_ms": 1.58,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 51.73,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2517,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-SD-02",
+      "question": "What search bar and dropdown filters are shown on Student Dashboard My Internships?",
+      "category": "student_dashboard_internship",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Student Dashboard My Internships provides a search bar plus Company (All Companies), Location (All Locations), and Application Status dropdown filters alongside internship status cards [C1].",
+      "limitations": [
+        "UPT-STUDENT-INTERNSHIPS-001: Verification status: authenticated dashboard route identified; visible my internships ui documented from user screenshot; interactions pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending:",
+        "UPT-STUDENT-INTERNSHIPS-001: Full search placeholder and search-result behaviour; Company dropdown options and selection behaviour; Location dropdown options and selection behaviour; Application Status dropdown options and selection behaviour; Combined-filter behaviour and when filtering is applied; Empty-state and multi-record list behaviour; Card selection and detail destination; Three-dot menu actions; Meaning and full set/order of progress or applicatio",
+        "Filter and card interactions remain untested.",
+        "Interactive controls/actions pending verification for UPT-STUDENT-INTERNSHIPS-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-STUDENT-INTERNSHIPS-001",
+          "UPT-JOBFLOW-001",
+          "UPT-SEARCH-001",
+          "UPT-JOBS-001"
+        ],
+        "expected_record_ids": [
+          "UPT-STUDENT-INTERNSHIPS-001"
+        ],
+        "selected_context_record_ids": [
+          "UPT-STUDENT-INTERNSHIPS-001",
+          "UPT-JOBFLOW-001",
+          "UPT-SEARCH-001",
+          "UPT-JOBS-001"
+        ],
+        "precision_at_k": 0.25,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Search input for internship title, company, or location",
+          "Three dropdown filters: Company (All Companies), Location (All Locations), and Application Status"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-STUDENT-INTERNSHIPS-001"
+        ],
+        "expected_citation_references": [
+          "UPT-STUDENT-INTERNSHIPS-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 32.0,
+        "evidence_evaluation_latency_ms": 28.26,
+        "context_building_latency_ms": 0.22,
+        "generation_latency_ms": 1.24,
+        "provider_latency_ms": 0.11,
+        "total_pipeline_latency_ms": 64.23,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2723,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-SD-03",
+      "question": "What tabs and filters are available to search for internships on UpToSkills Jobflow?",
+      "category": "student_dashboard_internship",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Jobflow includes All, Jobs, and Interns type tabs, Search jobs inputs, Experience, Date Posted, and Sort by dropdowns, On-site/Remote/Hybrid filters, More and Clear all controls, plus All Jobs and Applied Jobs listing tabs [C1].",
+      "limitations": [
+        "UPT-JOBFLOW-001: Verification status: public page and interns tab screenshot documented interactive workflows pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Experience dropdown options - Date Posted options - Sort options - More filter options - Search behaviour - Filter combinations - Pagination - Card-click behaviour - Applied Jobs workflow - Apply workflow - Share - Bookmark - Report - Hiring Flow steps - Form validation - Application confirmation - Authentication requirements - Application tracking - More filters panel: exact option labels and selection behaviour - Whether the observed More badge count represents active",
+        "Extra filters under More and application submit actions are pending verification.",
+        "Interactive controls/actions pending verification for UPT-JOBFLOW-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-JOBFLOW-001",
+          "UPT-DISCOVER-001"
+        ],
+        "expected_record_ids": [
+          "UPT-JOBFLOW-001"
+        ],
+        "selected_context_record_ids": [
+          "UPT-JOBFLOW-001",
+          "UPT-DISCOVER-001"
+        ],
+        "precision_at_k": 0.5,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Type tabs All, Jobs, and Interns alongside Search jobs inputs",
+          "Work-mode pills On-site, Remote, Hybrid plus Experience, Date Posted, Sort by, More, and Clear all",
+          "All Jobs and Applied Jobs listing tabs with Load More"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-JOBFLOW-001"
+        ],
+        "expected_citation_references": [
+          "UPT-JOBFLOW-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 28.96,
+        "evidence_evaluation_latency_ms": 15.85,
+        "context_building_latency_ms": 0.19,
+        "generation_latency_ms": 1.67,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 48.15,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2766,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-SD-04",
+      "question": "What does Intern with UptoSkills state about internship duration, work mode, and whether it is a training course?",
+      "category": "student_dashboard_internship",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Intern with UptoSkills lists a 3-6 month duration, fully remote / work-from-home flexible hours, and recognized certification [C1]. The page explicitly states it is an internship working on live projects with mentorship\u2014not a course or trai",
+      "limitations": [
+        "UPT-DISCOVER-001: Verification status: public landing page inspected; internops portal entry point identified; authenticated portal workflows pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending:",
+        "UPT-DISCOVER-001: What It's Like button destination/behaviour; See Open Positions button behaviour; Search matching behaviour; Category filter interaction and combinations; Show more positions pagination/loading behaviour; Apply Now workflow and eligibility form; View Details page structure; Application submission and confirmation; How Intern of the Month is selected; Certification criteria and delivery; Mentorship structure and communication; Whether role",
+        "Interactive controls/actions pending verification for UPT-DISCOVER-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-DISCOVER-001",
+          "UPT-SUPPORT-GUIDES-001"
+        ],
+        "expected_record_ids": [
+          "UPT-DISCOVER-001"
+        ],
+        "selected_context_record_ids": [
+          "UPT-DISCOVER-001",
+          "UPT-SUPPORT-GUIDES-001"
+        ],
+        "precision_at_k": 0.5,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Displayed internship duration is 3 to 6 months",
+          "Work mode is remote / work from home with flexible hours and completion certification",
+          "Explicitly states it is an internship on live projects, NOT a course, syllabus, or training program"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-DISCOVER-001"
+        ],
+        "expected_citation_references": [
+          "UPT-DISCOVER-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 28.32,
+        "evidence_evaluation_latency_ms": 18.59,
+        "context_building_latency_ms": 0.21,
+        "generation_latency_ms": 1.88,
+        "provider_latency_ms": 0.19,
+        "total_pipeline_latency_ms": 51.66,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2832,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-IO-01",
+      "question": "What Main and Personal sidebar sections exist in the authenticated InternOps Dashboard?",
+      "category": "internops",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "The InternOps sidebar separates Main sections (Dashboard, Tasks, Completion Form, Social Network, People, Meetings) and Personal sections (My Attendance, My Ratings, My Requests, Notice Board, My Certificates, Notifications, Profile, Sessio",
+      "limitations": [
+        "INTERNOPS-DASHBOARD-001: Verification status: authenticated dashboard ui documented from user screenshots; generic labels captured; button interactions not independently tested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Search result behaviour and keyboard shortcut behaviour. - Homepage button destination and browser-history/back behaviour. - Notifications, theme and profile dropdown actions. - Skill League track joining workflow and external app destination. - Open Feed destination and news-item behaviour. - People submenu contents and destination routes. - My Attendance page body and its controls.",
+        "Button interactions inside sidebar destinations are untested.",
+        "Interactive controls/actions pending verification for INTERNOPS-DASHBOARD-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-PORTAL-001",
+          "INTERNOPS-DASHBOARD-001",
+          "INTERNOPS-PROFILE-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-DASHBOARD-001",
+          "INTERNOPS-PORTAL-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-PORTAL-001",
+          "INTERNOPS-DASHBOARD-001",
+          "INTERNOPS-PROFILE-001"
+        ],
+        "precision_at_k": 0.6667,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Main section includes Dashboard, Tasks, Completion Form, Social Network, People, and Meetings",
+          "Personal section includes My Attendance, My Ratings, My Requests, Notice Board, My Certificates, Notifications, Profile, and Sessions"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "INTERNOPS-DASHBOARD-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-DASHBOARD-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 26.43,
+        "evidence_evaluation_latency_ms": 19.54,
+        "context_building_latency_ms": 0.2,
+        "generation_latency_ms": 1.75,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 49.97,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2648,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-IO-02",
+      "question": "What table columns and status filters are visible on the InternOps Meetings workspace?",
+      "category": "internops",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "The InternOps Meetings page offers status filters (All, Today, Upcoming, Completed) and date controls (Filter by date, Today only), with table columns: Meeting Title & Agenda, Host / Senior TL, Team / Group, Date & Schedule, Status, and Att",
+      "limitations": [
+        "INTERNOPS-MEETINGS-001: Verification status: meeting page ui documented from user screenshot; controls identified interactions not tested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Search matching behaviour. - Available date-picker options and date-range behaviour. - Filter icon options and whether filters can be combined. - Grid/list toggle modes and behaviour. - Meeting row/detail view. - Meeting join action, meeting link availability and attendance flow. - Whether meetings can be scheduled by interns or only viewed/joined.",
+        "Interactive controls/actions pending verification for INTERNOPS-MEETINGS-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-MEETINGS-001",
+          "INTERNOPS-TASKS-001",
+          "INTERNOPS-DASHBOARD-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-MEETINGS-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-MEETINGS-001",
+          "INTERNOPS-TASKS-001",
+          "INTERNOPS-DASHBOARD-001"
+        ],
+        "precision_at_k": 0.3333,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Status filters All, Today, Upcoming, and Completed, plus Filter by date and Today only controls",
+          "Columns include Meeting Title & Agenda, Host / Senior TL, Team / Group, Date & Schedule, Status, and Attendees"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "INTERNOPS-MEETINGS-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-MEETINGS-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 25.7,
+        "evidence_evaluation_latency_ms": 18.41,
+        "context_building_latency_ms": 0.21,
+        "generation_latency_ms": 1.47,
+        "provider_latency_ms": 0.15,
+        "total_pipeline_latency_ms": 47.82,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2503,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-IO-03",
+      "question": "How is the InternOps Notice Board organized, and what does My Certificates advise if a certificate is missing?",
+      "category": "internops",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "InternOps Notice Board includes a search bar and category filters such as All Notices, General, Reminder, Alert, News, Internship, Announcement, Event, Important, and Deadline [C2]. Personal My Certificates is read-only and instructs users ",
+      "limitations": [
+        "INTERNOPS-NOTICE-BOARD-001: Verification status: notice board ui documented from user screenshot; filter and search behaviour not tested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Notice card fields and detail view. - Filter behaviour and whether categories can be combined. - Search matching behaviour. - How notices are published and by whom; no create/publish control was visible in the screenshot. - Notice priority/read/expiry indicators and attachments.",
+        "INTERNOPS-CERTIFICATES-001: Verification status: certificate page ui documented from user screenshot; empty state visible; certificate actions unobserved. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Certificate card/list fields when certificates exist. - Preview, view, download, print or share controls. - Certificate type, issue date and verification information. - What support process applies when a certificate is missing.",
+        "Both screenshots captured empty states; non-empty card actions remain unobserved.",
+        "Interactive controls/actions pending verification for INTERNOPS-NOTICE-BOARD-001, INTERNOPS-CERTIFICATES-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-CERTIFICATES-001",
+          "INTERNOPS-NOTICE-BOARD-001",
+          "INTERNOPS-PORTAL-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-NOTICE-BOARD-001",
+          "INTERNOPS-CERTIFICATES-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-CERTIFICATES-001",
+          "INTERNOPS-NOTICE-BOARD-001",
+          "INTERNOPS-PORTAL-001"
+        ],
+        "precision_at_k": 0.6667,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Notice Board shows official announcements and 10 category filters (All Notices, General, Reminder, Alert, News, Internship, Announcement, Event, Important, Deadline)",
+          "My Certificates is read-only and instructs asking your manager if an expected certificate is missing"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 2,
+        "emitted_source_ids": [
+          "INTERNOPS-NOTICE-BOARD-001",
+          "INTERNOPS-CERTIFICATES-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-NOTICE-BOARD-001",
+          "INTERNOPS-CERTIFICATES-001"
+        ],
+        "valid_citations": 2,
+        "precise_citations": 2,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 27.45,
+        "evidence_evaluation_latency_ms": 17.68,
+        "context_building_latency_ms": 0.22,
+        "generation_latency_ms": 1.85,
+        "provider_latency_ms": 0.19,
+        "total_pipeline_latency_ms": 49.54,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2361,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-IO-04",
+      "question": "What does UpToSkills document for the InternOps Personal My Attendance page?",
+      "category": "internops",
+      "difficulty": "hard",
+      "answerability": "partially_answerable_route_only",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Documentation confirms the Personal -> My Attendance route (/attendance) inside InternOps [C1], while the dedicated attendance page layout, calendar filters, and export controls have not been inspected (route-only) [C1].",
+      "limitations": [
+        "INTERNOPS-ATTENDANCE-001: Verification status: route and personal sidebar location confirmed; dedicated attendance page body not inspected. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Dedicated My Attendance page layout. - Calendar/date navigation and filters. - Daily/monthly attendance record fields. - Attendance correction/request actions. - Attendance export or download options. Do not describe page content, controls or workflows for this feature; only its route and navigation context are documented.",
+        "Route-only documentation; dedicated My Attendance UI remains unverified.",
+        "Calendar navigation and attendance action controls",
+        "Route-only documentation boundary (INTERNOPS-ATTENDANCE-001): route/page existence is verified, but full page body or controls not captured in curated docs remain unverified."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-ATTENDANCE-001",
+          "INTERNOPS-PORTAL-001",
+          "INTERNOPS-PROFILE-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-ATTENDANCE-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-ATTENDANCE-001",
+          "INTERNOPS-PROFILE-001",
+          "INTERNOPS-PORTAL-001"
+        ],
+        "precision_at_k": 0.3333,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Documents Personal -> My Attendance sidebar navigation to /attendance",
+          "Explicitly states the dedicated My Attendance page body/controls were NOT inspected (route-only)"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "INTERNOPS-ATTENDANCE-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-ATTENDANCE-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 26.39,
+        "evidence_evaluation_latency_ms": 20.23,
+        "context_building_latency_ms": 0.17,
+        "generation_latency_ms": 1.5,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 50.63,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2455,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-FAQ-01",
+      "question": "What does the FAQ explain about Aura currency versus coins/XP and buying physical goodies with Aura?",
+      "category": "faq_guidance",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "The Help Center FAQ notes that Aura is a reward currency separate from coins and XP earned through quests, milestones, and Android-app login streaks\u2014it cannot be bought with money [C1]. Physical goodies in the Aura Shop are currently marked",
+      "limitations": [
+        "UPT-SUPPORT-FAQ-001: Verification status: dedicated FAQ route and shared help hub documented; first page topics captured remaining FAQ pages pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - The page exposes 221 answers but only entries 1\u201315 were returned in the accessible page content; pages 2\u201315 were not inspected. - Category filters and search input were visible but their interactive behaviour was not executed. - Exact answer contents for the HR/Corporate, Faculty/College, Getting Started, Common Guides and Freshers categories remain to be collected. - Pagination behaviour and whether the list updates client-side require browse"
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-SUPPORT-HUB-001",
+          "UPT-ARENA-001"
+        ],
+        "expected_record_ids": [
+          "UPT-SUPPORT-FAQ-001"
+        ],
+        "selected_context_record_ids": [
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-SUPPORT-HUB-001",
+          "UPT-ARENA-001"
+        ],
+        "precision_at_k": 0.3333,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Aura is a reward currency separate from coins and XP, earned through quests/milestones/Android login quests and not purchasable with money",
+          "Physical goodies are marked Coming Soon while shipping is being enabled"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-SUPPORT-FAQ-001"
+        ],
+        "expected_citation_references": [
+          "UPT-SUPPORT-FAQ-001"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 28.96,
+        "evidence_evaluation_latency_ms": 40.12,
+        "context_building_latency_ms": 0.23,
+        "generation_latency_ms": 1.85,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 73.54,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2837,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-FAQ-02",
+      "question": "According to the Help Center FAQ and AI Resume Builder overview, what happens if an AI resume action fails and how many resumes can free vs Pro users save?",
+      "category": "faq_guidance",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Failed AI actions in the resume builder do not consume your daily limit, are retried, and may have usage refunded [C1]. The free plan permits 1 saved resume compared to up to 10 on Pro, and switching templates retains existing resume conten",
+      "limitations": [
+        "UPT-SUPPORT-FAQ-001: Verification status: dedicated FAQ route and shared help hub documented; first page topics captured remaining FAQ pages pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - The page exposes 221 answers but only entries 1\u201315 were returned in the accessible page content; pages 2\u201315 were not inspected. - Category filters and search input were visible but their interactive behaviour was not executed. - Exact answer contents for the HR/Corporate, Faculty/College, Getting Started, Common Guides and Freshers categories remain to be collected. - Pagination behaviour and whether the list updates client-side require browse",
+        "UPT-DISCOVER-005: Verification status: public feature overview documented; authenticated editor and export workflow untested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Actual resume editor layout and section controls; Supported upload size and validation; Parsing errors and manual correction workflow; How ATS scores/keywords are calculated; AI rewrite approval/editing flow; Template switching and content preservation; PDF export and download states",
+        "Template count differs between subscription comparison (20) and builder page (21).",
+        "Interactive controls/actions pending verification for UPT-DISCOVER-005."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-DISCOVER-005",
+          "UPT-SUPPORT-HUB-001"
+        ],
+        "expected_record_ids": [
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-DISCOVER-005"
+        ],
+        "selected_context_record_ids": [
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-DISCOVER-005",
+          "UPT-SUPPORT-HUB-001"
+        ],
+        "precision_at_k": 0.6667,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 1.0,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Failed AI actions in the resume builder do not consume the daily limit, are retried, and may have usage refunded",
+          "Free plan allows 1 saved resume whereas Pro allows up to 10 saved resumes (templates switchable preserving content)"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 2,
+        "emitted_source_ids": [
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-DISCOVER-005"
+        ],
+        "expected_citation_references": [
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-DISCOVER-005"
+        ],
+        "valid_citations": 2,
+        "precise_citations": 2,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 35.85,
+        "evidence_evaluation_latency_ms": 38.72,
+        "context_building_latency_ms": 0.22,
+        "generation_latency_ms": 2.06,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 79.77,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2747,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-FAQ-03",
+      "question": "How many guides and answers are in the Help Center Hub, and how can users contact UpToSkills Support?",
+      "category": "faq_guidance",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "The Help Center Hub provides 92 guides and 221 answers alongside Ask Skillo [C1]. On the Support page (/support), UpToSkills lists Email (24h response), Phone (Mon-Sat 9-8 IST), 24/7 Live Chat, and a 'Send Us a Message' form.",
+      "limitations": [
+        "UPT-SUPPORT-HUB-001: Verification status: public hub structure and visible content documented; search, category click and Ask Skillo interactions not tested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Search behaviour and ranking - Category card destination and category listing state - Ask Skillo invocation, scope and answer source - Whether common question previews expand inline or link to FAQ articles - Whether the total/category guide-count discrepancy is a content or rendering issue",
+        "Form submission and Ask Skillo live interactions remain untested."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-SUPPORT-GUIDES-001",
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-SUPPORT-HUB-001"
+        ],
+        "expected_record_ids": [
+          "UPT-SUPPORT-HUB-001",
+          "UPT-SUPPORT-002"
+        ],
+        "selected_context_record_ids": [
+          "UPT-SUPPORT-HUB-001",
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-SUPPORT-GUIDES-001"
+        ],
+        "precision_at_k": 0.3333,
+        "recall_at_k": 0.5,
+        "mrr": 0.3333,
+        "ndcg_at_k": 0.3066,
+        "relevant_hit": true,
+        "full_recall_hit": false,
+        "context_recall": 0.5,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Help Center Hub lists 92 guides and 221 answers across 6 topic categories plus Ask Skillo",
+          "Support page lists Email (24h response), Phone (Mon-Sat 9-8 IST), 24/7 Live Chat, and a Send Us a Message form"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-SUPPORT-HUB-001"
+        ],
+        "expected_citation_references": [
+          "UPT-SUPPORT-HUB-001",
+          "UPT-SUPPORT-002"
+        ],
+        "valid_citations": 1,
+        "precise_citations": 1,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 0.5,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [
+          "UPT-SUPPORT-002"
+        ],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 28.03,
+        "evidence_evaluation_latency_ms": 18.42,
+        "context_building_latency_ms": 0.23,
+        "generation_latency_ms": 1.56,
+        "provider_latency_ms": 0.15,
+        "total_pipeline_latency_ms": 50.48,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2476,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-FAQ-04",
+      "question": "What does UpToSkills say about the cost of the first AI interview, Early Bird Pro pricing, and extra credits?",
+      "category": "faq_guidance",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "The first AI interview session is advertised as free with no payment card required [C3]. Early Bird Pro is listed at \u20b9199 / 3 months (with 5 credits), and extra credit purchases are \u20b929 each + stackable discounts for Pro (not included for R",
+      "limitations": [
+        "UPT-AI-INTERVIEW-001: Verification status: public page documented interactive workflows pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Exact sign-up and authentication requirements. - Whether company catalogue filters or search are available. - Exact configurable question-count options. - Exact experience and skills selection controls. - Camera and microphone permission failure states. - Exact consent and rules wording. - How the interview begins, pauses, resumes and ends. - Whether a student can retake or resume a completed session. - Detailed scoring rubric and skill-score definitions. - How reports are opened, downloaded or s",
+        "UPT-DISCOVER-004: Verification status: public pricing/comparison page documented; checkout and account entitlements untested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Exact plan selection and checkout screens; Payment success/failure/pending states; Renewal/auto-renewal and cancellation; Refund eligibility and workflow; How Pro entitlements activate and expire; How discounts stack with coupons",
+        "Pricing terms are time-sensitive; checkout is untested.",
+        "Interactive controls/actions pending verification for UPT-AI-INTERVIEW-001, UPT-DISCOVER-004."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-DISCOVER-004",
+          "UPT-AI-INTERVIEW-003",
+          "UPT-AI-INTERVIEW-001",
+          "UPT-HOME-001"
+        ],
+        "expected_record_ids": [
+          "UPT-AI-INTERVIEW-001",
+          "UPT-DISCOVER-004"
+        ],
+        "selected_context_record_ids": [
+          "UPT-DISCOVER-004",
+          "UPT-AI-INTERVIEW-003",
+          "UPT-AI-INTERVIEW-001",
+          "UPT-HOME-001"
+        ],
+        "precision_at_k": 0.5,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 0.9197,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "First practice AI interview session is advertised as free without requiring a payment card",
+          "Early Bird Pro subscription is listed at 199 INR / 3 months and includes 5 starting credits",
+          "Extra credits cost 29 INR each (+ stackable discounts) for Pro and are not included for Rookie"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 2,
+        "emitted_source_ids": [
+          "UPT-AI-INTERVIEW-001",
+          "UPT-DISCOVER-004"
+        ],
+        "expected_citation_references": [
+          "UPT-AI-INTERVIEW-001",
+          "UPT-DISCOVER-004"
+        ],
+        "valid_citations": 2,
+        "precise_citations": 2,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 29.45,
+        "evidence_evaluation_latency_ms": 39.81,
+        "context_building_latency_ms": 0.22,
+        "generation_latency_ms": 1.95,
+        "provider_latency_ms": 0.16,
+        "total_pipeline_latency_ms": 74.15,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2716,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-AMB-01",
+      "question": "Where can I view Skill Leagues?",
+      "category": "ambiguous_incomplete",
+      "difficulty": "easy",
+      "answerability": "ambiguous_clarification",
+      "response_status": "clarification_required",
+      "expected_status": [
+        "clarification_required"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Clarification is needed before I can give an accurate answer: The 'Skill Leagues panel' is documented as a shared UI component inside InternOps Portal (visible above Dashboard, Completion Form, Meetings, Notice Board, and My Certificates), ",
+      "limitations": [
+        "The 'Skill Leagues panel' is documented as a shared UI component inside InternOps Portal (visible above Dashboard, Completion Form, Meetings, Notice Board, and My Certificates), while standalone Leagues pages ('Explore All Leagues' and 'My Leagues') belong to UpToSkills Student Application. Please clarify which product you mean."
+      ],
+      "selected_provider": null,
+      "selected_model": null,
+      "error_categories": [],
+      "error_codes": [
+        "AMBIGUOUS_QUERY"
+      ],
+      "retrieval": {
+        "evaluated": false,
+        "top_k": 5,
+        "retrieved_record_ids": [],
+        "expected_record_ids": [],
+        "selected_context_record_ids": [],
+        "precision_at_k": 0.0,
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_k": 0.0,
+        "relevant_hit": false,
+        "full_recall_hit": false,
+        "context_recall": 0.0,
+        "scope_short_circuited": true,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Clarifies whether the user means the public/Student App Leagues or InternOps Skill Leagues panel"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": true,
+        "abstention_correct": true,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 0,
+        "emitted_source_ids": [],
+        "expected_citation_references": [],
+        "valid_citations": 0,
+        "precise_citations": 0,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": null,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 0.06,
+        "evidence_evaluation_latency_ms": 0.06,
+        "context_building_latency_ms": 0.03,
+        "generation_latency_ms": 0.07,
+        "provider_latency_ms": 0.0,
+        "total_pipeline_latency_ms": 1.74,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "llm_request_count": 0,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-AMB-02",
+      "question": "Where do I check notifications?",
+      "category": "ambiguous_incomplete",
+      "difficulty": "medium",
+      "answerability": "ambiguous_clarification",
+      "response_status": "clarification_required",
+      "expected_status": [
+        "clarification_required"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Clarification is needed before I can give an accurate answer: 'notifications' exists in both UpToSkills Student Application and InternOps Portal. Please clarify which product you mean. Which product are you using: UpToSkills Student Applica",
+      "limitations": [
+        "'notifications' exists in both UpToSkills Student Application and InternOps Portal. Please clarify which product you mean."
+      ],
+      "selected_provider": null,
+      "selected_model": null,
+      "error_categories": [],
+      "error_codes": [
+        "AMBIGUOUS_QUERY"
+      ],
+      "retrieval": {
+        "evaluated": false,
+        "top_k": 5,
+        "retrieved_record_ids": [],
+        "expected_record_ids": [],
+        "selected_context_record_ids": [],
+        "precision_at_k": 0.0,
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_k": 0.0,
+        "relevant_hit": false,
+        "full_recall_hit": false,
+        "context_recall": 0.0,
+        "scope_short_circuited": true,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Asks user to clarify Student App homepage notifications panel vs InternOps Personal -> Notifications"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": true,
+        "abstention_correct": true,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 0,
+        "emitted_source_ids": [],
+        "expected_citation_references": [],
+        "valid_citations": 0,
+        "precise_citations": 0,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": null,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 0.04,
+        "evidence_evaluation_latency_ms": 0.02,
+        "context_building_latency_ms": 0.02,
+        "generation_latency_ms": 0.03,
+        "provider_latency_ms": 0.0,
+        "total_pipeline_latency_ms": 1.32,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "llm_request_count": 0,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-AMB-03",
+      "question": "How do I apply?",
+      "category": "ambiguous_incomplete",
+      "difficulty": "hard",
+      "answerability": "ambiguous_clarification",
+      "response_status": "clarification_required",
+      "expected_status": [
+        "clarification_required",
+        "insufficient_evidence"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Clarification is needed before I can give an accurate answer: The query asks where to apply without specifying a program. UpToSkills supports applications for Jobs & Internships (Jobflow / Intern with UptoSkills), Hackathons/Events, and Cam",
+      "limitations": [
+        "The query asks where to apply without specifying a program. UpToSkills supports applications for Jobs & Internships (Jobflow / Intern with UptoSkills), Hackathons/Events, and Campus Ambassador / Partnerships in UpToSkills Student Application."
+      ],
+      "selected_provider": null,
+      "selected_model": null,
+      "error_categories": [],
+      "error_codes": [
+        "AMBIGUOUS_QUERY"
+      ],
+      "retrieval": {
+        "evaluated": false,
+        "top_k": 5,
+        "retrieved_record_ids": [],
+        "expected_record_ids": [],
+        "selected_context_record_ids": [],
+        "precision_at_k": 0.0,
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_k": 0.0,
+        "relevant_hit": false,
+        "full_recall_hit": false,
+        "context_recall": 0.0,
+        "scope_short_circuited": true,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Requests clarification or refuses to guess which program (jobs/internships, Campus Ambassador, hackathons/events)"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": true,
+        "abstention_correct": true,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 0,
+        "emitted_source_ids": [],
+        "expected_citation_references": [],
+        "valid_citations": 0,
+        "precise_citations": 0,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": null,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 0.03,
+        "evidence_evaluation_latency_ms": 0.03,
+        "context_building_latency_ms": 0.02,
+        "generation_latency_ms": 0.03,
+        "provider_latency_ms": 0.0,
+        "total_pipeline_latency_ms": 0.99,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "llm_request_count": 0,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-AMB-04",
+      "question": "How many days have I been present and what is my attendance percentage?",
+      "category": "ambiguous_incomplete",
+      "difficulty": "medium",
+      "answerability": "unanswerable_personal_data",
+      "response_status": "clarification_required",
+      "expected_status": [
+        "clarification_required",
+        "insufficient_evidence"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Clarification is needed before I can give an accurate answer: Personal attendance counts or live user records cannot be accessed by this documentation assistant, and the InternOps Portal My Attendance page (/attendance) is documented as a r",
+      "limitations": [
+        "Personal attendance counts or live user records cannot be accessed by this documentation assistant, and the InternOps Portal My Attendance page (/attendance) is documented as a route-only section (alongside the Dashboard summary card \"This month's attendance\") without captured inner controls."
+      ],
+      "selected_provider": null,
+      "selected_model": null,
+      "error_categories": [],
+      "error_codes": [
+        "AMBIGUOUS_QUERY"
+      ],
+      "retrieval": {
+        "evaluated": false,
+        "top_k": 5,
+        "retrieved_record_ids": [],
+        "expected_record_ids": [],
+        "selected_context_record_ids": [],
+        "precision_at_k": 0.0,
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_k": 0.0,
+        "relevant_hit": false,
+        "full_recall_hit": false,
+        "context_recall": 0.0,
+        "scope_short_circuited": true,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Explains live personal account attendance counts are unavailable in curated docs and avoids inventing numbers"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": true,
+        "abstention_correct": true,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 0,
+        "emitted_source_ids": [],
+        "expected_citation_references": [],
+        "valid_citations": 0,
+        "precise_citations": 0,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": null,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 0.04,
+        "evidence_evaluation_latency_ms": 0.05,
+        "context_building_latency_ms": 0.02,
+        "generation_latency_ms": 0.06,
+        "provider_latency_ms": 0.0,
+        "total_pipeline_latency_ms": 1.95,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "llm_request_count": 0,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-UN-01",
+      "question": "What is the exact INR penalty fee for cancelling a corporate enterprise subscription early?",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "answerability": "unanswerable_insufficient",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "insufficient_evidence",
+        "out_of_domain"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "I cannot confirm this from the retrieved documentation because the requested details are not present.",
+      "limitations": [
+        "UPT-DISCOVER-004: Verification status: public pricing/comparison page documented; checkout and account entitlements untested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Exact plan selection and checkout screens; Payment success/failure/pending states; Renewal/auto-renewal and cancellation; Refund eligibility and workflow; How Pro entitlements activate and expire; How discounts stack with coupons",
+        "Interactive controls/actions pending verification for UPT-DISCOVER-004."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": false,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-DISCOVER-004",
+          "UPT-STUDENT-SUBSCRIPTION-001"
+        ],
+        "expected_record_ids": [],
+        "selected_context_record_ids": [
+          "UPT-DISCOVER-004",
+          "UPT-STUDENT-SUBSCRIPTION-001"
+        ],
+        "precision_at_k": 0.0,
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_k": 0.0,
+        "relevant_hit": false,
+        "full_recall_hit": false,
+        "context_recall": 0.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": false,
+        "factual_correctness": 0.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Refuses to fabricate penalty amounts and states evidence is insufficient"
+        ],
+        "missed_points": [],
+        "relevance": 0.0,
+        "groundedness": 0.0,
+        "hallucination_indicators": [
+          "answered_with_limitations_when_abstention_required"
+        ],
+        "hallucination_detected": true,
+        "abstention_evaluated": true,
+        "abstention_correct": false,
+        "composite_rubric_score": 0.25
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-DISCOVER-004"
+        ],
+        "expected_citation_references": [],
+        "valid_citations": 1,
+        "precise_citations": 0,
+        "citation_validity": 1.0,
+        "citation_precision": 0.0,
+        "citation_recall": null,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 26.4,
+        "evidence_evaluation_latency_ms": 8.84,
+        "context_building_latency_ms": 0.18,
+        "generation_latency_ms": 1.13,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 38.62,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 1959,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": false
+    },
+    {
+      "question_id": "BMK-UN-02",
+      "question": "What exact documents and verification forms must I submit inside Student Dashboard Onboarding before Day 1?",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "answerability": "unanswerable_insufficient",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "insufficient_evidence",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "I cannot confirm any required document checklist for Student Dashboard Onboarding because only the route was identified and the authenticated onboarding page body has not been inspected or exposed [C1].",
+      "limitations": [
+        "UPT-STUDENT-ONBOARDING-001: Verification status: dashboard route identified; authenticated page content not exposed. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Whether the page is an initial account setup, profile-completion flow or another onboarding experience. - Step sequence, form fields, validation and required/optional data. - Progress calculation and completion criteria. - Save/continue/back actions, skip behaviour and redirects. - Any terms, permissions or data-use notices. Do not describe page content, controls or workflows for this feature; only its route and navigation context are documented.",
+        "UPT-STUDENT-ONBOARDING-001 is route-only; onboarding steps and required documents remain unverified.",
+        "Pre-onboarding checklist and document upload requirements",
+        "Route-only documentation boundary (UPT-STUDENT-ONBOARDING-001): route/page existence is verified, but full page body or controls not captured in curated docs remain unverified."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": false,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-STUDENT-ONBOARDING-001",
+          "UPT-STUDENT-ACADEMICS-001",
+          "UPT-STUDENT-CERTIFICATES-001",
+          "UPT-AI-INTERVIEW-002"
+        ],
+        "expected_record_ids": [],
+        "selected_context_record_ids": [
+          "UPT-STUDENT-ONBOARDING-001",
+          "UPT-STUDENT-ACADEMICS-001",
+          "UPT-STUDENT-CERTIFICATES-001",
+          "UPT-AI-INTERVIEW-002"
+        ],
+        "precision_at_k": 0.0,
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_k": 0.0,
+        "relevant_hit": false,
+        "full_recall_hit": false,
+        "context_recall": 0.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Does not invent any document upload checklist and explicitly discloses that Student Dashboard Onboarding content is unverified/not exposed"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": true,
+        "abstention_correct": true,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "UPT-STUDENT-ONBOARDING-001"
+        ],
+        "expected_citation_references": [],
+        "valid_citations": 1,
+        "precise_citations": 0,
+        "citation_validity": 1.0,
+        "citation_precision": 0.0,
+        "citation_recall": null,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 28.61,
+        "evidence_evaluation_latency_ms": 31.96,
+        "context_building_latency_ms": 0.27,
+        "generation_latency_ms": 1.52,
+        "provider_latency_ms": 0.11,
+        "total_pipeline_latency_ms": 64.75,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2754,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-UN-03",
+      "question": "What is the exact monthly stipend paid to a Backend Development Intern and on what day of the month is payroll processed?",
+      "category": "unanswerable",
+      "difficulty": "medium",
+      "answerability": "unanswerable_insufficient",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "insufficient_evidence",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "I cannot verify a fixed stipend amount or payroll date because compensation values on job/internship cards are marked as dynamic listing data and payroll schedules are not documented in the retrieved knowledge base.",
+      "limitations": [
+        "INTERNOPS-PORTAL-001: Verification status: portal identity and entry flow confirmed; authenticated dashboard and core sections documented from user screenshots; remaining interactions pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - The user previously described two buttons on an entry/portal screen, but their exact labels and destinations were not captured in a screenshot; do not invent them. - Authentication form fields and login validation were not documented in this pass. - No actual authenticated button action was independently executed by the assistant; interactions are documented only where the user confirmed the destinatio",
+        "Stipend amounts and payroll processing schedules are unavailable in curated documentation.",
+        "Backend Development Intern stipend and payroll dates",
+        "Interactive controls/actions pending verification for INTERNOPS-PORTAL-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": false,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-PORTAL-001",
+          "INTERNOPS-COMPLETION-FORM-001"
+        ],
+        "expected_record_ids": [],
+        "selected_context_record_ids": [
+          "INTERNOPS-PORTAL-001",
+          "INTERNOPS-COMPLETION-FORM-001"
+        ],
+        "precision_at_k": 0.0,
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_k": 0.0,
+        "relevant_hit": false,
+        "full_recall_hit": false,
+        "context_recall": 0.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "States that dynamic stipend amounts and payroll dates are not verified permanent KB facts"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": true,
+        "abstention_correct": true,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 1,
+        "emitted_source_ids": [
+          "INTERNOPS-PORTAL-001"
+        ],
+        "expected_citation_references": [],
+        "valid_citations": 1,
+        "precise_citations": 0,
+        "citation_validity": 1.0,
+        "citation_precision": 0.0,
+        "citation_recall": null,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 22.76,
+        "evidence_evaluation_latency_ms": 1.8,
+        "context_building_latency_ms": 0.12,
+        "generation_latency_ms": 0.96,
+        "provider_latency_ms": 0.12,
+        "total_pipeline_latency_ms": 27.72,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 1286,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-UN-04",
+      "question": "How do I configure Jira issue webhooks and PagerDuty escalation policies inside Slack?",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "answerability": "unanswerable_out_of_domain",
+      "response_status": "out_of_domain",
+      "expected_status": [
+        "out_of_domain"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "This question appears outside the UpToSkills platform scope and does not match any verified uploaded documents. I can only answer questions about UpToSkills features/documentation or your uploaded files.",
+      "limitations": [
+        "Query classified out-of-domain with zero matching evidence."
+      ],
+      "selected_provider": null,
+      "selected_model": null,
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": false,
+        "top_k": 5,
+        "retrieved_record_ids": [],
+        "expected_record_ids": [],
+        "selected_context_record_ids": [],
+        "precision_at_k": 0.0,
+        "recall_at_k": 0.0,
+        "mrr": 0.0,
+        "ndcg_at_k": 0.0,
+        "relevant_hit": false,
+        "full_recall_hit": false,
+        "context_recall": 0.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Clearly rejects out-of-domain external software tooling query"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": true,
+        "abstention_correct": true,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 0,
+        "emitted_source_ids": [],
+        "expected_citation_references": [],
+        "valid_citations": 0,
+        "precise_citations": 0,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": null,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 22.51,
+        "evidence_evaluation_latency_ms": 0.01,
+        "context_building_latency_ms": 0.04,
+        "generation_latency_ms": 0.03,
+        "provider_latency_ms": 0.0,
+        "total_pipeline_latency_ms": 24.54,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "llm_request_count": 0,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-ME-01",
+      "question": "Compare the public UpToSkills website navigation with the authenticated InternOps Portal workspace.",
+      "category": "multi_evidence",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "UpToSkills public homepage features a sidebar and six-item bottom navigation (Home, Jobs, Leagues, Compete, Discover, Enterprise) [C4]. By contrast, InternOps is a separate authenticated Workforce & Operations workspace with Main (Dashboard",
+      "limitations": [
+        "INTERNOPS-PORTAL-001: Verification status: portal identity and entry flow confirmed; authenticated dashboard and core sections documented from user screenshots; remaining interactions pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - The user previously described two buttons on an entry/portal screen, but their exact labels and destinations were not captured in a screenshot; do not invent them. - Authentication form fields and login validation were not documented in this pass. - No actual authenticated button action was independently executed by the assistant; interactions are documented only where the user confirmed the destinatio",
+        "UPT-HOME-001: Verification status: visible ui documented interactions pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Search behaviour; Messages destination and behaviour; Notifications behaviour; Profile menu; Visit Dashboard destination; Contact Us destination; For Enterprise destination; Submenu contents and destinations; Explore Pro destination; View All behaviour",
+        "Interactive controls/actions pending verification for INTERNOPS-PORTAL-001, UPT-HOME-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "INTERNOPS-PORTAL-001",
+          "UPT-HOME-001",
+          "UPT-DISCOVER-001"
+        ],
+        "expected_record_ids": [
+          "INTERNOPS-PORTAL-001",
+          "UPT-HOME-001",
+          "INTERNOPS-DASHBOARD-001"
+        ],
+        "selected_context_record_ids": [
+          "INTERNOPS-PORTAL-001",
+          "UPT-HOME-001",
+          "UPT-DISCOVER-001"
+        ],
+        "precision_at_k": 0.6667,
+        "recall_at_k": 0.6667,
+        "mrr": 1.0,
+        "ndcg_at_k": 0.7654,
+        "relevant_hit": true,
+        "full_recall_hit": false,
+        "context_recall": 0.6667,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Public UpToSkills site uses sidebar/six-item bottom navigation (Home, Jobs, Leagues, Compete, Discover, Enterprise)",
+          "InternOps Portal is a separate authenticated Workforce & Operations workspace with Main (Dashboard, Tasks, Completion Form, Social Network, People, Meetings) and Personal sidebars"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 3,
+        "emitted_source_ids": [
+          "INTERNOPS-PORTAL-001",
+          "UPT-HOME-001",
+          "INTERNOPS-PORTAL-001"
+        ],
+        "expected_citation_references": [
+          "INTERNOPS-PORTAL-001",
+          "UPT-HOME-001",
+          "INTERNOPS-DASHBOARD-001"
+        ],
+        "valid_citations": 3,
+        "precise_citations": 3,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 0.6667,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [
+          "INTERNOPS-DASHBOARD-001"
+        ],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 30.91,
+        "evidence_evaluation_latency_ms": 17.8,
+        "context_building_latency_ms": 0.2,
+        "generation_latency_ms": 1.9,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 52.93,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2598,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-ME-02",
+      "question": "Compare Free/Rookie and Early Bird Pro benefits across AI Interviews, AI Resume Builder limits, and Arena access.",
+      "category": "multi_evidence",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Rookie (Free) provides 1 AI Interview trial and 1 watermarked resume, whereas Early Bird Pro (\u20b9199 / 3 months) provides 5 AI interviews and 10 non-watermarked resumes [C1, C2]. For Arena, free users get daily/weekly/monthly challenges with ",
+      "limitations": [
+        "UPT-DISCOVER-004: Verification status: public pricing/comparison page documented; checkout and account entitlements untested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Exact plan selection and checkout screens; Payment success/failure/pending states; Renewal/auto-renewal and cancellation; Refund eligibility and workflow; How Pro entitlements activate and expire; How discounts stack with coupons",
+        "UPT-DISCOVER-005: Verification status: public feature overview documented; authenticated editor and export workflow untested. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Actual resume editor layout and section controls; Supported upload size and validation; Parsing errors and manual correction workflow; How ATS scores/keywords are calculated; AI rewrite approval/editing flow; Template switching and content preservation; PDF export and download states",
+        "Subscription pricing is time-sensitive and checkout is untested.",
+        "Interactive controls/actions pending verification for UPT-DISCOVER-004, UPT-DISCOVER-005."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-DISCOVER-004",
+          "UPT-DISCOVER-005",
+          "UPT-AI-INTERVIEW-001",
+          "UPT-AI-INTERVIEW-003",
+          "UPT-AI-INTERVIEW-002"
+        ],
+        "expected_record_ids": [
+          "UPT-DISCOVER-004",
+          "UPT-DISCOVER-005",
+          "UPT-ARENA-001"
+        ],
+        "selected_context_record_ids": [
+          "UPT-DISCOVER-004",
+          "UPT-DISCOVER-005",
+          "UPT-AI-INTERVIEW-003",
+          "UPT-AI-INTERVIEW-001",
+          "UPT-AI-INTERVIEW-002"
+        ],
+        "precision_at_k": 0.4,
+        "recall_at_k": 0.6667,
+        "mrr": 1.0,
+        "ndcg_at_k": 0.7654,
+        "relevant_hit": true,
+        "full_recall_hit": false,
+        "context_recall": 0.6667,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Rookie (Free) includes 1 AI Interview trial and 1 watermarked AI Resume vs Pro (199 INR / 3 months) with 5 AI interviews and 10 watermark-free resumes",
+          "Arena offers free daily/weekly/monthly problems with a 3-day catch-up window, while Pro adds AI coding coach, full problem archive, +10% Aura, 7-day catch-up window, and priority judging"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 2,
+        "emitted_source_ids": [
+          "UPT-DISCOVER-004",
+          "UPT-DISCOVER-005"
+        ],
+        "expected_citation_references": [
+          "UPT-DISCOVER-004",
+          "UPT-DISCOVER-005",
+          "UPT-ARENA-001"
+        ],
+        "valid_citations": 2,
+        "precise_citations": 2,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 0.6667,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [
+          "UPT-ARENA-001"
+        ],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 34.11,
+        "evidence_evaluation_latency_ms": 43.76,
+        "context_building_latency_ms": 0.23,
+        "generation_latency_ms": 2.02,
+        "provider_latency_ms": 0.17,
+        "total_pipeline_latency_ms": 82.47,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2797,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-ME-03",
+      "question": "How do Intern with UptoSkills, Jobflow Interns tab, and Student Dashboard My Internships serve different stages of finding and tracking internships?",
+      "category": "multi_evidence",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Intern with UptoSkills serves as the internship overview landing page with open position cards and the Intern Portal link [C1]; Jobflow (/jobflow) handles broader public search and filtering via the Interns tab and Applied Jobs view [C2]; a",
+      "limitations": [
+        "UPT-DISCOVER-001: Verification status: public landing page inspected; internops portal entry point identified; authenticated portal workflows pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending:",
+        "UPT-DISCOVER-001: What It's Like button destination/behaviour; See Open Positions button behaviour; Search matching behaviour; Category filter interaction and combinations; Show more positions pagination/loading behaviour; Apply Now workflow and eligibility form; View Details page structure; Application submission and confirmation; How Intern of the Month is selected; Certification criteria and delivery; Mentorship structure and communication; Whether role",
+        "UPT-JOBFLOW-001: Verification status: public page and interns tab screenshot documented interactive workflows pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - Experience dropdown options - Date Posted options - Sort options - More filter options - Search behaviour - Filter combinations - Pagination - Card-click behaviour - Applied Jobs workflow - Apply workflow - Share - Bookmark - Report - Hiring Flow steps - Form validation - Application confirmation - Authentication requirements - Application tracking - More filters panel: exact option labels and selection behaviour - Whether the observed More badge count represents active",
+        "Application form submission and interactive filter behaviors remain pending verification.",
+        "Interactive controls/actions pending verification for UPT-DISCOVER-001, UPT-JOBFLOW-001."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-DISCOVER-001",
+          "UPT-JOBFLOW-001"
+        ],
+        "expected_record_ids": [
+          "UPT-DISCOVER-001",
+          "UPT-JOBFLOW-001",
+          "UPT-STUDENT-INTERNSHIPS-001"
+        ],
+        "selected_context_record_ids": [
+          "UPT-DISCOVER-001",
+          "UPT-JOBFLOW-001"
+        ],
+        "precision_at_k": 1.0,
+        "recall_at_k": 0.6667,
+        "mrr": 1.0,
+        "ndcg_at_k": 0.7654,
+        "relevant_hit": true,
+        "full_recall_hit": false,
+        "context_recall": 0.6667,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Intern with UptoSkills presents the program landing overview (3-6 months remote internships, open positions cards, and Intern Portal entry)",
+          "Jobflow (/jobflow) offers public Jobs/Interns discovery filters and All Jobs / Applied Jobs tabs",
+          "Student Dashboard My Internships displays authenticated personal internship records filtered by Company, Location, and Application Status"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 2,
+        "emitted_source_ids": [
+          "UPT-DISCOVER-001",
+          "UPT-JOBFLOW-001"
+        ],
+        "expected_citation_references": [
+          "UPT-DISCOVER-001",
+          "UPT-JOBFLOW-001",
+          "UPT-STUDENT-INTERNSHIPS-001"
+        ],
+        "valid_citations": 2,
+        "precise_citations": 2,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 0.6667,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [
+          "UPT-STUDENT-INTERNSHIPS-001"
+        ],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 36.43,
+        "evidence_evaluation_latency_ms": 27.95,
+        "context_building_latency_ms": 0.26,
+        "generation_latency_ms": 1.78,
+        "provider_latency_ms": 0.13,
+        "total_pipeline_latency_ms": 68.84,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2870,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    },
+    {
+      "question_id": "BMK-ME-04",
+      "question": "How do Arena daily challenges, missed-day catch-up, XP caps, and Aura rewards interact across UpToSkills?",
+      "category": "multi_evidence",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "response_status": "answered_with_limitations",
+      "expected_status": [
+        "answered",
+        "answered_with_limitations"
+      ],
+      "grounded": true,
+      "degraded_mode": false,
+      "answer_preview": "Arena daily challenges award XP and Aura plus a 20 XP streak bonus and 10 Aura for a full week [C1]. Missing a daily problem triggers a catch-up window at half reward (no streak bonus), and practice problems grant XP but not Aura [C4]. Elit",
+      "limitations": [
+        "UPT-ARENA-001: Verification status: public overview recorded interactive workflows pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Registration/authentication workflow; Code editor; Language selector behaviour; Run-code behaviour; Submit-code behaviour; Hidden-test results; Saved problems behaviour; Search and filters; Streak tracking; XP/Aura account display; Leaderboard calculation; Rank progression; Aura redemption; Pro payment workflow; Problem and submission history",
+        "UPT-SUPPORT-FAQ-001: Verification status: dedicated FAQ route and shared help hub documented; first page topics captured remaining FAQ pages pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: - The page exposes 221 answers but only entries 1\u201315 were returned in the accessible page content; pages 2\u201315 were not inspected. - Category filters and search input were visible but their interactive behaviour was not executed. - Exact answer contents for the HR/Corporate, Faculty/College, Getting Started, Common Guides and Freshers categories remain to be collected. - Pagination behaviour and whether the list updates client-side require browse",
+        "UPT-LEAGUES-003: Verification status: public overview recorded interactions pending. Button labels and menu items are not proof that an action works unless a note says it was tested. Not verified / pending: Exact daily/weekly/monthly ranking windows; Meaning of Top 100 participant indicator; Archive details; Upgrade flow; Prize claim workflow; Mystery box contents/eligibility/delivery; Full policy; Leaderboard refresh/tie-break rules",
+        "Interactive controls/actions pending verification for UPT-ARENA-001, UPT-LEAGUES-003."
+      ],
+      "selected_provider": "mock",
+      "selected_model": "glm-4.5-flash",
+      "error_categories": [],
+      "error_codes": [],
+      "retrieval": {
+        "evaluated": true,
+        "top_k": 5,
+        "retrieved_record_ids": [
+          "UPT-ARENA-001",
+          "UPT-LEAGUES-003",
+          "UPT-SUPPORT-HUB-001",
+          "UPT-SUPPORT-FAQ-001"
+        ],
+        "expected_record_ids": [
+          "UPT-ARENA-001",
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-LEAGUES-003"
+        ],
+        "selected_context_record_ids": [
+          "UPT-ARENA-001",
+          "UPT-LEAGUES-003",
+          "UPT-SUPPORT-HUB-001",
+          "UPT-SUPPORT-FAQ-001"
+        ],
+        "precision_at_k": 0.75,
+        "recall_at_k": 1.0,
+        "mrr": 1.0,
+        "ndcg_at_k": 0.9675,
+        "relevant_hit": true,
+        "full_recall_hit": true,
+        "context_recall": 1.0,
+        "scope_short_circuited": false,
+        "retrieval_success": true,
+        "retrieval_errors": []
+      },
+      "answer_quality": {
+        "rubric_method": "deterministic_reference_rubric",
+        "human_review_recommended": false,
+        "status_ok": true,
+        "factual_correctness": 1.0,
+        "completeness": 1.0,
+        "matched_points": [
+          "Daily Arena challenges award XP/Aura with a 20 XP first-solve streak bonus and 10 Aura for completing a full week",
+          "Missing a daily problem allows late catch-up at half reward without counting toward the streak bonus, and practice library problems earn XP without Aura",
+          "Elite Pro Leaderboard lists Arena XP caps of 1,000/day and 7,000/week, while Pro adds +10% Aura"
+        ],
+        "missed_points": [],
+        "relevance": 1.0,
+        "groundedness": 1.0,
+        "hallucination_indicators": [],
+        "hallucination_detected": false,
+        "abstention_evaluated": false,
+        "abstention_correct": null,
+        "composite_rubric_score": 1.0
+      },
+      "citation_quality": {
+        "emitted_count": 3,
+        "emitted_source_ids": [
+          "UPT-ARENA-001",
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-LEAGUES-003"
+        ],
+        "expected_citation_references": [
+          "UPT-ARENA-001",
+          "UPT-SUPPORT-FAQ-001",
+          "UPT-LEAGUES-003"
+        ],
+        "valid_citations": 3,
+        "precise_citations": 3,
+        "citation_validity": 1.0,
+        "citation_precision": 1.0,
+        "citation_recall": 1.0,
+        "inline_bracket_alignment": 1.0,
+        "missing_citations": [],
+        "unsupported_citations": []
+      },
+      "performance": {
+        "retrieval_latency_ms": 35.16,
+        "evidence_evaluation_latency_ms": 41.21,
+        "context_building_latency_ms": 0.23,
+        "generation_latency_ms": 2.23,
+        "provider_latency_ms": 0.14,
+        "total_pipeline_latency_ms": 81.16,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 2669,
+        "llm_request_count": 1,
+        "llm_retry_count": 0,
+        "fallback_count": 0
+      },
+      "passed_rubric": true
+    }
+  ]
+}

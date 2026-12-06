@@ -53,6 +53,9 @@ class DocumentMetadata(BaseModel):
     upload_timestamp: str
     status: str = "stored"
     metadata_json: Optional[str] = None
+    owner_user_id: Optional[str] = None
+    session_id: Optional[str] = None
+    visibility: str = "private"
 
 
 class IngestionResult(BaseModel):

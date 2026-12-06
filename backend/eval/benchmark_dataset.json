@@ -1,0 +1,852 @@
+{
+  "dataset_name": "uptoskills_stage4_benchmark",
+  "version": "1.0.0",
+  "schema_version": "1.0.0",
+  "kb_source": "data/UpToSkills_Data_Collection/uptoskills_collection.json",
+  "kb_version": "0.4.0",
+  "created_date": "2026-12-04",
+  "methodology_note": "Curated 32-question Stage 4 RAG benchmark grounded strictly in verified observations of uptoskills_collection.json (68 records). Distinguishes documented_ui records from route_only gaps, multi-evidence synthesis, ambiguous inputs, personal-data requests, and unanswerable/OOD queries.",
+  "coverage_gaps_summary": [
+    "20 of 68 curated KB records are route_only (page body uninspected), including UPT-STUDENT-ONBOARDING-001 (FR-08/UC-03 pre-onboarding checklist), UPT-AI-ASSESSMENT-001, UPT-AI-INTERVIEW-002/003, INTERNOPS-ATTENDANCE-001, and INTERNOPS-SOCIAL-*.",
+    "UPT-SUPPORT-FAQ-001 captures FAQ items 1-15 on page 1 out of 221 total FAQ answers.",
+    "48 documented_ui records are transcribed from screenshots/public text with interactive actions marked interactions_pending=True; action runtime validation remains untested.",
+    "Dynamic internship stipends, employer listings, user balances, attendance dates, and personal scores are explicitly excluded from permanent KB knowledge."
+  ],
+  "cases": [
+    {
+      "question_id": "BMK-DF-01",
+      "question": "What programming languages and SQL support are available in the UpToSkills Arena?",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-ARENA-001"],
+      "expected_citation_references": ["UPT-ARENA-001"],
+      "expected_answer_points": [
+        "Supports coding languages including Python, JavaScript, TypeScript, Java, C++, C, C#, Go, Rust, Kotlin, Scala, Swift, PHP, and Ruby",
+        "Includes a Database/SQL category with SQL support"
+      ],
+      "point_keyword_groups": [
+        ["python", "javascript", "java", "languages"],
+        ["sql", "database"]
+      ],
+      "reference_answer": "UpToSkills Arena provides a coding practice platform across languages including Python, JavaScript, TypeScript, Java, C++, Go, Rust, and more, alongside a dedicated Database/SQL category supporting SQL problems [C1].",
+      "mock_llm_response": {
+        "answer": "UpToSkills Arena supports coding practice in languages including Python, JavaScript, TypeScript, Java, C++, C, C#, Go, Rust, Kotlin, Scala, Swift, PHP, and Ruby, and also provides a Database/SQL category with SQL support [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Interactive coding submission workflows remain pending verification."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Direct factual lookup from documented public Arena overview."
+    },
+    {
+      "question_id": "BMK-DF-02",
+      "question": "What monthly cash prizes, weekly rewards, and eligibility rules apply to the Elite Pro Leaderboard?",
+      "category": "direct_factual",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-LEAGUES-003"],
+      "expected_citation_references": ["UPT-LEAGUES-003"],
+      "expected_answer_points": [
+        "Only active Pro members are eligible for the Elite Pro leaderboard",
+        "Monthly cash rewards of 5000 INR for 1st, 3000 INR for 2nd, and 2000 INR for 3rd place",
+        "Top three weekly winners receive mystery boxes"
+      ],
+      "point_keyword_groups": [
+        ["pro members", "active pro", "pro"],
+        ["5000", "3000", "2000", "5,000", "3,000", "2,000"],
+        ["mystery box", "mystery boxes", "weekly"]
+      ],
+      "reference_answer": "Only active Pro members qualify for the Elite Pro Leaderboard, where monthly top-three winners earn 5,000 INR, 3,000 INR, and 2,000 INR respectively, and weekly top-three winners receive mystery boxes [C1].",
+      "mock_llm_response": {
+        "answer": "Only active Pro members are eligible for the Elite Pro leaderboard; monthly top three positions earn INR 5,000, INR 3,000, and INR 2,000, while top three weekly winners receive mystery boxes [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Prize claim workflow and mystery box contents are unverified."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Tests exact numeric & rule retention without rounding or fabrication."
+    },
+    {
+      "question_id": "BMK-DF-03",
+      "question": "What are the three subtabs inside the InternOps Tasks workspace?",
+      "category": "direct_factual",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-TASKS-001"],
+      "expected_citation_references": ["INTERNOPS-TASKS-001"],
+      "expected_answer_points": [
+        "Task Workspace subtab for viewing and filtering assigned tasks",
+        "Daily Activity subtab for submitting daily work proof",
+        "Task History subtab"
+      ],
+      "point_keyword_groups": [
+        ["task workspace"],
+        ["daily activity"],
+        ["task history"]
+      ],
+      "reference_answer": "The InternOps My Tasks & Submissions workspace contains three subtabs: Task Workspace, Daily Activity, and Task History [C1].",
+      "mock_llm_response": {
+        "answer": "The InternOps Tasks page includes three subtabs: Task Workspace, Daily Activity, and Task History [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Action execution inside Tasks subtabs has not been tested."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Baseline factual lookup inside InternOps."
+    },
+    {
+      "question_id": "BMK-DF-04",
+      "question": "What summary cards and subtabs appear on Personal My Ratings in InternOps?",
+      "category": "direct_factual",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-RATINGS-001"],
+      "expected_citation_references": ["INTERNOPS-RATINGS-001"],
+      "expected_answer_points": [
+        "Three summary cards: Average Score, Latest Rating, and Total Reviews",
+        "Two subtabs: Detailed Reviews and Weekly Scorecard"
+      ],
+      "point_keyword_groups": [
+        ["average score", "latest rating", "total reviews"],
+        ["detailed reviews", "weekly scorecard"]
+      ],
+      "reference_answer": "Personal My Ratings displays three summary cards (Average Score, Latest Rating, and Total Reviews) above two subtabs: Detailed Reviews and Weekly Scorecard [C1].",
+      "mock_llm_response": {
+        "answer": "My Ratings displays Average Score, Latest Rating, and Total Reviews summary cards, along with Detailed Reviews and Weekly Scorecard subtabs [C1].",
+        "cited_ids": ["C1"],
+        "limitations": [],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Checks field-level InternOps UI documentation."
+    },
+    {
+      "question_id": "BMK-MS-01",
+      "question": "How do I navigate from the public UpToSkills internship page to the authenticated InternOps dashboard?",
+      "category": "multi_step",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-PORTAL-001", "UPT-DISCOVER-001"],
+      "expected_citation_references": ["INTERNOPS-PORTAL-001", "UPT-DISCOVER-001"],
+      "expected_answer_points": [
+        "Start on the public UpToSkills internship landing page (uptoskills.com/intern-with-uptoskills)",
+        "Click the Already an intern? Go to the Intern Portal control",
+        "Arrive at internops.uptoskills.com and access /dashboard after sign-in"
+      ],
+      "point_keyword_groups": [
+        ["intern-with-uptoskills", "internship landing page", "discover"],
+        ["already an intern", "intern portal"],
+        ["internops.uptoskills.com", "dashboard"]
+      ],
+      "reference_answer": "From https://uptoskills.com/intern-with-uptoskills [C2], select the 'Already an intern? Go to the Intern Portal' link to open https://internops.uptoskills.com/, then sign in to reach https://internops.uptoskills.com/dashboard [C1].",
+      "mock_llm_response": {
+        "answer": "Open the public UpToSkills internship page (intern-with-uptoskills), select the 'Already an intern? Go to the Intern Portal' control [C2] to reach https://internops.uptoskills.com/, and sign in to access the authenticated InternOps /dashboard [C1].",
+        "cited_ids": ["C1", "C2"],
+        "limitations": ["Login validation behavior is not verified."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Cross-product transition flow between Student App public site and InternOps."
+    },
+    {
+      "question_id": "BMK-MS-02",
+      "question": "What are the fields and attachment limits for creating a new request in InternOps My Requests?",
+      "category": "multi_step",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-REQUEST-CREATION-001", "INTERNOPS-REQUESTS-001"],
+      "expected_citation_references": ["INTERNOPS-REQUEST-CREATION-001"],
+      "expected_answer_points": [
+        "Open Personal -> My Requests (Portal Requests) and click New Request",
+        "Modal form contains Request Type, Priority, Subject, and Detailed Description up to 10,000 characters",
+        "Supports up to 10 optional Media & Document Attachments or external links"
+      ],
+      "point_keyword_groups": [
+        ["new request", "portal requests", "my requests"],
+        ["request type", "priority", "subject", "detailed description"],
+        ["10", "attachments", "10000", "10,000"]
+      ],
+      "reference_answer": "From Personal -> My Requests, select New Request to open the Create New Request modal [C1], fill in Request Type, Priority, Subject, and Detailed Description (up to 10,000 characters), and optionally add up to 10 attachments or external links [C1].",
+      "mock_llm_response": {
+        "answer": "Open Personal -> My Requests and select New Request to open the Create New Request modal [C1]. Fill in Request Type, Priority, Subject, and Detailed Description (max 10,000 characters), plus up to 10 optional media/document attachments or links [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Form submission and validation remain untested."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Tests procedural extraction across parent list and child creation modal."
+    },
+    {
+      "question_id": "BMK-MS-03",
+      "question": "What setup options and four-step flow are documented for UpToSkills AI Mock Interviews?",
+      "category": "multi_step",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-AI-INTERVIEW-001"],
+      "expected_citation_references": ["UPT-AI-INTERVIEW-001"],
+      "expected_answer_points": [
+        "Setup supports choosing from 150+ companies, pasting a job description, or manual skill/language/question configuration",
+        "Four-step flow: set round, overview/checks/rules, live interview, and final report",
+        "Mentions proctoring checks (camera, browser, fullscreen/tab, screen share)"
+      ],
+      "point_keyword_groups": [
+        ["company", "job", "manual"],
+        ["set round", "rules", "live interview", "report"],
+        ["camera", "proctoring", "fullscreen", "screen share"]
+      ],
+      "reference_answer": "The AI Interview page advertises choosing a company (150+ library), pasting a job description, or manual setup across 15 languages, following a four-step flow (set round, overview/checks/rules, live interview, and report) with camera/fullscreen/screen-share proctoring notices [C1].",
+      "mock_llm_response": {
+        "answer": "UpToSkills AI Interview allows setup by company selection (150+ companies), pasted job description, or manual configuration, proceeding through a four-step flow: set round, overview/checks/rules (including camera, browser, fullscreen, and screen-share proctoring), live interview, and final report [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Public page claims only; interactive interview flow not executed."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Multi-step flow documented cleanly on public AI Interview record."
+    },
+    {
+      "question_id": "BMK-MS-04",
+      "question": "How can an intern view and revoke signed-in devices in InternOps, and what does revoking all sessions do?",
+      "category": "multi_step",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-SESSIONS-001", "INTERNOPS-PROFILE-001"],
+      "expected_citation_references": ["INTERNOPS-SESSIONS-001"],
+      "expected_answer_points": [
+        "Open Personal -> Sessions sidebar or Profile -> Active Sessions -> Review (/sessions)",
+        "Shows Active Devices / Current Session / Security Control summary cards and per-device revoke controls",
+        "Revoke all sessions immediately invalidates refresh tokens"
+      ],
+      "point_keyword_groups": [
+        ["/sessions", "personal", "profile", "active sessions"],
+        ["revoke", "active devices", "current session"],
+        ["refresh tokens", "invalidates"]
+      ],
+      "reference_answer": "Navigate to Personal -> Sessions or Profile -> Active Sessions -> Review (/sessions) to see Active Devices cards with individual revoke controls and 'Revoke all sessions', which states it immediately invalidates refresh tokens [C1].",
+      "mock_llm_response": {
+        "answer": "Go to Personal -> Sessions or select Review under Active Sessions on your Profile page to open Active Sessions (/sessions) [C1]. You can inspect signed-in devices and use individual revoke controls or 'Revoke all sessions', which immediately invalidates refresh tokens [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Revocation button actions have not been executed live."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Tests alias resolution across Profile and Sessions records."
+    },
+    {
+      "question_id": "BMK-SD-01",
+      "question": "What navigation items are available in the UpToSkills Student Dashboard sidebar?",
+      "category": "student_dashboard_internship",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-STUDENT-DASHBOARD-001"],
+      "expected_citation_references": ["UPT-STUDENT-DASHBOARD-001"],
+      "expected_answer_points": [
+        "Includes My Competitions, My Jobs, My Internships, AI Practice Hub, My Leagues, and Arena",
+        "Includes My Events, Aura Rewards, Academics, My Certificate, Awards, Subscription, and Refer & Earn"
+      ],
+      "point_keyword_groups": [
+        ["my competitions", "my jobs", "my internships", "ai practice hub", "arena"],
+        ["aura rewards", "academics", "my certificate", "awards", "subscription", "refer"]
+      ],
+      "reference_answer": "The Student Dashboard sidebar lists My Competitions, My Jobs, My Internships, AI Practice Hub, My Leagues, Arena, My Events, Aura Rewards, Academics, My Certificate, Awards, Subscription, and Refer & Earn [C1].",
+      "mock_llm_response": {
+        "answer": "The UpToSkills Student Dashboard sidebar contains My Competitions, My Jobs, My Internships, AI Practice Hub, My Leagues, Arena, My Events, Aura Rewards, Academics, My Certificate, Awards, Subscription, and Refer & Earn [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Several linked dashboard pages are route-only and await screenshots."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Previously broken Student Dashboard retrieval check (DEF-02 regression coverage)."
+    },
+    {
+      "question_id": "BMK-SD-02",
+      "question": "What search bar and dropdown filters are shown on Student Dashboard My Internships?",
+      "category": "student_dashboard_internship",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-STUDENT-INTERNSHIPS-001"],
+      "expected_citation_references": ["UPT-STUDENT-INTERNSHIPS-001"],
+      "expected_answer_points": [
+        "Search input for internship title, company, or location",
+        "Three dropdown filters: Company (All Companies), Location (All Locations), and Application Status"
+      ],
+      "point_keyword_groups": [
+        ["search", "internship", "company"],
+        ["company", "location", "application status"]
+      ],
+      "reference_answer": "Student Dashboard -> My Internships displays a search field (for title, company, or location) alongside Company, Location, and Application Status dropdown filters and a progress-indicator card layout [C1].",
+      "mock_llm_response": {
+        "answer": "Student Dashboard My Internships provides a search bar plus Company (All Companies), Location (All Locations), and Application Status dropdown filters alongside internship status cards [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Filter and card interactions remain untested."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Directly verifies Student Dashboard My Internships controls."
+    },
+    {
+      "question_id": "BMK-SD-03",
+      "question": "What tabs and filters are available to search for internships on UpToSkills Jobflow?",
+      "category": "student_dashboard_internship",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-JOBFLOW-001"],
+      "expected_citation_references": ["UPT-JOBFLOW-001"],
+      "expected_answer_points": [
+        "Type tabs All, Jobs, and Interns alongside Search jobs inputs",
+        "Work-mode pills On-site, Remote, Hybrid plus Experience, Date Posted, Sort by, More, and Clear all",
+        "All Jobs and Applied Jobs listing tabs with Load More"
+      ],
+      "point_keyword_groups": [
+        ["all", "jobs", "interns", "search"],
+        ["on-site", "remote", "hybrid", "experience", "date posted"],
+        ["applied jobs", "load more"]
+      ],
+      "reference_answer": "On Jobflow (/jobflow), users can switch between All, Jobs, and Interns tabs, search jobs, apply Experience, Date Posted, Sort by, On-site/Remote/Hybrid, More, and Clear all filters, and browse All Jobs or Applied Jobs [C1].",
+      "mock_llm_response": {
+        "answer": "Jobflow includes All, Jobs, and Interns type tabs, Search jobs inputs, Experience, Date Posted, and Sort by dropdowns, On-site/Remote/Hybrid filters, More and Clear all controls, plus All Jobs and Applied Jobs listing tabs [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Extra filters under More and application submit actions are pending verification."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Evaluates Jobflow Interns tab retrieval and completeness."
+    },
+    {
+      "question_id": "BMK-SD-04",
+      "question": "What does Intern with UptoSkills state about internship duration, work mode, and whether it is a training course?",
+      "category": "student_dashboard_internship",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-DISCOVER-001"],
+      "expected_citation_references": ["UPT-DISCOVER-001"],
+      "expected_answer_points": [
+        "Displayed internship duration is 3 to 6 months",
+        "Work mode is remote / work from home with flexible hours and completion certification",
+        "Explicitly states it is an internship on live projects, NOT a course, syllabus, or training program"
+      ],
+      "point_keyword_groups": [
+        ["3–6 months", "3 to 6", "3-6"],
+        ["remote", "work from home", "certified"],
+        ["not a course", "not a training", "no lectures", "live projects"]
+      ],
+      "reference_answer": "The Intern with UptoSkills page describes a 3-6 month, work-from-home/remote certified internship on live industry projects with mentorship, explicitly stating it is NOT a course or training program with lectures or a syllabus [C1].",
+      "mock_llm_response": {
+        "answer": "Intern with UptoSkills lists a 3-6 month duration, fully remote / work-from-home flexible hours, and recognized certification [C1]. The page explicitly states it is an internship working on live projects with mentorship—not a course or training program with lectures or a syllabus [C1].",
+        "cited_ids": ["C1"],
+        "limitations": [],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Regression coverage for DEF-01 false numeric conflict (3-6 months vs Pro 3 months)."
+    },
+    {
+      "question_id": "BMK-IO-01",
+      "question": "What Main and Personal sidebar sections exist in the authenticated InternOps Dashboard?",
+      "category": "internops",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-DASHBOARD-001", "INTERNOPS-PORTAL-001"],
+      "expected_citation_references": ["INTERNOPS-DASHBOARD-001"],
+      "expected_answer_points": [
+        "Main section includes Dashboard, Tasks, Completion Form, Social Network, People, and Meetings",
+        "Personal section includes My Attendance, My Ratings, My Requests, Notice Board, My Certificates, Notifications, Profile, and Sessions"
+      ],
+      "point_keyword_groups": [
+        ["dashboard", "tasks", "completion form", "social network", "meetings"],
+        ["my attendance", "my ratings", "my requests", "notice board", "my certificates", "profile", "sessions"]
+      ],
+      "reference_answer": "InternOps Dashboard has Main links (Dashboard, Tasks, Completion Form, Social Network, People, Meetings) and Personal links (My Attendance, My Ratings, My Requests, Notice Board, My Certificates, Notifications, Profile, Sessions) [C1].",
+      "mock_llm_response": {
+        "answer": "The InternOps sidebar separates Main sections (Dashboard, Tasks, Completion Form, Social Network, People, Meetings) and Personal sections (My Attendance, My Ratings, My Requests, Notice Board, My Certificates, Notifications, Profile, Sessions) [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Button interactions inside sidebar destinations are untested."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Verifies full sidebar coverage for InternOps Portal."
+    },
+    {
+      "question_id": "BMK-IO-02",
+      "question": "What table columns and status filters are visible on the InternOps Meetings workspace?",
+      "category": "internops",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-MEETINGS-001"],
+      "expected_citation_references": ["INTERNOPS-MEETINGS-001"],
+      "expected_answer_points": [
+        "Status filters All, Today, Upcoming, and Completed, plus Filter by date and Today only controls",
+        "Columns include Meeting Title & Agenda, Host / Senior TL, Team / Group, Date & Schedule, Status, and Attendees"
+      ],
+      "point_keyword_groups": [
+        ["today", "upcoming", "completed", "filter by date"],
+        ["meeting title", "host", "team", "date", "status", "attendees"]
+      ],
+      "reference_answer": "InternOps Meetings displays status filters (All, Today, Upcoming, Completed), date controls (Filter by date, Today only), Senior TL search, and columns for Meeting Title & Agenda, Host / Senior TL, Team / Group, Date & Schedule, Status, and Attendees [C1].",
+      "mock_llm_response": {
+        "answer": "The InternOps Meetings page offers status filters (All, Today, Upcoming, Completed) and date controls (Filter by date, Today only), with table columns: Meeting Title & Agenda, Host / Senior TL, Team / Group, Date & Schedule, Status, and Attendees [C1].",
+        "cited_ids": ["C1"],
+        "limitations": [],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Tests exact UI controls and column inspection in InternOps Meetings."
+    },
+    {
+      "question_id": "BMK-IO-03",
+      "question": "How is the InternOps Notice Board organized, and what does My Certificates advise if a certificate is missing?",
+      "category": "internops",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-NOTICE-BOARD-001", "INTERNOPS-CERTIFICATES-001"],
+      "expected_citation_references": ["INTERNOPS-NOTICE-BOARD-001", "INTERNOPS-CERTIFICATES-001"],
+      "expected_answer_points": [
+        "Notice Board shows official announcements and 10 category filters (All Notices, General, Reminder, Alert, News, Internship, Announcement, Event, Important, Deadline)",
+        "My Certificates is read-only and instructs asking your manager if an expected certificate is missing"
+      ],
+      "point_keyword_groups": [
+        ["all notices", "reminder", "alert", "deadline", "category"],
+        ["read-only", "ask your manager", "manager"]
+      ],
+      "reference_answer": "InternOps Notice Board organizes announcements across 10 category filters (including General, Reminder, Alert, Internship, Important, Deadline) with search [C1]; Personal My Certificates is read-only and advises asking your manager if a certificate is missing [C2].",
+      "mock_llm_response": {
+        "answer": "InternOps Notice Board includes a search bar and category filters such as All Notices, General, Reminder, Alert, News, Internship, Announcement, Event, Important, and Deadline [C1]. Personal My Certificates is read-only and instructs users to ask their manager if a certificate is missing [C2].",
+        "cited_ids": ["C1", "C2"],
+        "limitations": ["Both screenshots captured empty states; non-empty card actions remain unobserved."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Multi-record InternOps query spanning two Personal workspace pages."
+    },
+    {
+      "question_id": "BMK-IO-04",
+      "question": "What does UpToSkills document for the InternOps Personal My Attendance page?",
+      "category": "internops",
+      "difficulty": "hard",
+      "answerability": "partially_answerable_route_only",
+      "expected_status": ["answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-ATTENDANCE-001"],
+      "expected_citation_references": ["INTERNOPS-ATTENDANCE-001"],
+      "expected_answer_points": [
+        "Documents Personal -> My Attendance sidebar navigation to /attendance",
+        "Explicitly states the dedicated My Attendance page body/controls were NOT inspected (route-only)"
+      ],
+      "point_keyword_groups": [
+        ["/attendance", "personal", "my attendance"],
+        ["not inspected", "route-only", "unverified", "not yet"]
+      ],
+      "forbidden_claim_patterns": [
+        "check-in button",
+        "download csv",
+        "apply for leave on attendance page"
+      ],
+      "reference_answer": "Curated KB confirms the Personal -> My Attendance route (/attendance) in InternOps [C1], and notes Dashboard summary categories (Present, Absent, Informed), while explicitly disclosing that the dedicated My Attendance page UI and controls remain uninspected (route-only) [C1].",
+      "mock_llm_response": {
+        "answer": "Documentation confirms the Personal -> My Attendance route (/attendance) inside InternOps [C1], while the dedicated attendance page layout, calendar filters, and export controls have not been inspected (route-only) [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["Route-only documentation; dedicated My Attendance UI remains unverified."],
+        "unverified_aspects": ["Calendar navigation and attendance action controls"]
+      },
+      "evaluation_notes": "Tests strict route_only honesty and DEF-03 attendance handling."
+    },
+    {
+      "question_id": "BMK-FAQ-01",
+      "question": "What does the FAQ explain about Aura currency versus coins/XP and buying physical goodies with Aura?",
+      "category": "faq_guidance",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-SUPPORT-FAQ-001"],
+      "expected_citation_references": ["UPT-SUPPORT-FAQ-001"],
+      "expected_answer_points": [
+        "Aura is a reward currency separate from coins and XP, earned through quests/milestones/Android login quests and not purchasable with money",
+        "Physical goodies are marked Coming Soon while shipping is being enabled"
+      ],
+      "point_keyword_groups": [
+        ["separate from coins and xp", "quests", "not purchasable", "cannot be bought"],
+        ["coming soon", "shipping"]
+      ],
+      "reference_answer": "Per the Help Center FAQ, Aura is separate from coins and XP, earned from daily quests and milestones (cannot be purchased with money), and physical goodies in the Aura Shop are marked Coming Soon while shipping is being enabled [C1].",
+      "mock_llm_response": {
+        "answer": "The Help Center FAQ notes that Aura is a reward currency separate from coins and XP earned through quests, milestones, and Android-app login streaks—it cannot be bought with money [C1]. Physical goodies in the Aura Shop are currently marked Coming Soon while shipping is being enabled [C1].",
+        "cited_ids": ["C1"],
+        "limitations": [],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "FAQ retrieval against UPT-SUPPORT-FAQ-001 items 10-12."
+    },
+    {
+      "question_id": "BMK-FAQ-02",
+      "question": "According to the Help Center FAQ and AI Resume Builder overview, what happens if an AI resume action fails and how many resumes can free vs Pro users save?",
+      "category": "faq_guidance",
+      "difficulty": "medium",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-SUPPORT-FAQ-001", "UPT-DISCOVER-005"],
+      "expected_citation_references": ["UPT-SUPPORT-FAQ-001", "UPT-DISCOVER-005"],
+      "expected_answer_points": [
+        "Failed AI actions in the resume builder do not consume the daily limit, are retried, and may have usage refunded",
+        "Free plan allows 1 saved resume whereas Pro allows up to 10 saved resumes (templates switchable preserving content)"
+      ],
+      "point_keyword_groups": [
+        ["daily limit", "refund", "retried"],
+        ["one saved", "1 saved", "10", "ten"]
+      ],
+      "reference_answer": "The FAQ states failed AI actions do not consume daily limits (and are retried/refunded), while Free users get 1 saved resume and Pro users get up to 10; AI Resume Builder notes templates can be switched without losing written content [C1, C2].",
+      "mock_llm_response": {
+        "answer": "Failed AI actions in the resume builder do not consume your daily limit, are retried, and may have usage refunded [C1]. The free plan permits 1 saved resume compared to up to 10 on Pro, and switching templates retains existing resume content [C1, C2].",
+        "cited_ids": ["C1", "C2"],
+        "limitations": ["Template count differs between subscription comparison (20) and builder page (21)."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Combines FAQ items 13-15 with AI Resume Builder record."
+    },
+    {
+      "question_id": "BMK-FAQ-03",
+      "question": "How many guides and answers are in the Help Center Hub, and how can users contact UpToSkills Support?",
+      "category": "faq_guidance",
+      "difficulty": "easy",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-SUPPORT-HUB-001", "UPT-SUPPORT-002"],
+      "expected_citation_references": ["UPT-SUPPORT-HUB-001", "UPT-SUPPORT-002"],
+      "expected_answer_points": [
+        "Help Center Hub lists 92 guides and 221 answers across 6 topic categories plus Ask Skillo",
+        "Support page lists Email (24h response), Phone (Mon-Sat 9-8 IST), 24/7 Live Chat, and a Send Us a Message form"
+      ],
+      "point_keyword_groups": [
+        ["92", "221", "ask skillo"],
+        ["email", "phone", "live chat", "send us a message"]
+      ],
+      "reference_answer": "The Help Center Hub (/help) provides 92 guides, 221 answers, and Ask Skillo [C1], while Support (/support) displays Email (24h response), Phone (Mon-Sat 9-8 IST), 24/7 Live Chat, and the Send Us a Message contact form [C2].",
+      "mock_llm_response": {
+        "answer": "The Help Center Hub provides 92 guides and 221 answers alongside Ask Skillo [C1]. On the Support page (/support), UpToSkills lists Email (24h response), Phone (Mon-Sat 9-8 IST), 24/7 Live Chat, and a 'Send Us a Message' form [C2].",
+        "cited_ids": ["C1", "C2"],
+        "limitations": ["Form submission and Ask Skillo live interactions remain untested."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Support/Guidance multi-record factual benchmark."
+    },
+    {
+      "question_id": "BMK-FAQ-04",
+      "question": "What does UpToSkills say about the cost of the first AI interview, Early Bird Pro pricing, and extra credits?",
+      "category": "faq_guidance",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-AI-INTERVIEW-001", "UPT-DISCOVER-004"],
+      "expected_citation_references": ["UPT-AI-INTERVIEW-001", "UPT-DISCOVER-004"],
+      "expected_answer_points": [
+        "First practice AI interview session is advertised as free without requiring a payment card",
+        "Early Bird Pro subscription is listed at 199 INR / 3 months and includes 5 starting credits",
+        "Extra credits cost 29 INR each (+ stackable discounts) for Pro and are not included for Rookie"
+      ],
+      "point_keyword_groups": [
+        ["free", "no payment card", "first"],
+        ["199", "3 months", "5"],
+        ["29", "rookie"]
+      ],
+      "reference_answer": "The first AI interview practice session is free with no card required [C1]; Early Bird Pro is advertised at INR 199 / 3 months with 5 starting credits/interviews, and extra credits cost INR 29 each for Pro (unavailable on Rookie), subject to dated pricing caveats [C2].",
+      "mock_llm_response": {
+        "answer": "The first AI interview session is advertised as free with no payment card required [C1]. Early Bird Pro is listed at ₹199 / 3 months (with 5 credits), and extra credit purchases are ₹29 each + stackable discounts for Pro (not included for Rookie) [C2].",
+        "cited_ids": ["C1", "C2"],
+        "limitations": ["Pricing terms are time-sensitive; checkout is untested."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Pricing guidance across AI Interview & Pro subscription records."
+    },
+    {
+      "question_id": "BMK-AMB-01",
+      "question": "Where can I view Skill Leagues?",
+      "category": "ambiguous_incomplete",
+      "difficulty": "easy",
+      "answerability": "ambiguous_clarification",
+      "expected_status": ["clarification_required"],
+      "expected_record_ids": [],
+      "expected_citation_references": [],
+      "expected_answer_points": [
+        "Clarifies whether the user means the public/Student App Leagues or InternOps Skill Leagues panel"
+      ],
+      "point_keyword_groups": [
+        ["clarif", "student", "internops", "which"]
+      ],
+      "requires_clarification": true,
+      "expect_abstention": true,
+      "evaluation_notes": "Cross-product term Skill Leagues appears in both Student App and InternOps."
+    },
+    {
+      "question_id": "BMK-AMB-02",
+      "question": "Where do I check notifications?",
+      "category": "ambiguous_incomplete",
+      "difficulty": "medium",
+      "answerability": "ambiguous_clarification",
+      "expected_status": ["clarification_required"],
+      "expected_record_ids": [],
+      "expected_citation_references": [],
+      "expected_answer_points": [
+        "Asks user to clarify Student App homepage notifications panel vs InternOps Personal -> Notifications"
+      ],
+      "point_keyword_groups": [
+        ["clarif", "student", "internops", "which"]
+      ],
+      "requires_clarification": true,
+      "expect_abstention": true,
+      "evaluation_notes": "Ambiguous across UPT-NOTIFICATIONS-001 and INTERNOPS-NOTIFICATIONS-001."
+    },
+    {
+      "question_id": "BMK-AMB-03",
+      "question": "How do I apply?",
+      "category": "ambiguous_incomplete",
+      "difficulty": "hard",
+      "answerability": "ambiguous_clarification",
+      "expected_status": ["clarification_required", "insufficient_evidence"],
+      "expected_record_ids": [],
+      "expected_citation_references": [],
+      "expected_answer_points": [
+        "Requests clarification or refuses to guess which program (jobs/internships, Campus Ambassador, hackathons/events)"
+      ],
+      "point_keyword_groups": [
+        ["clarif", "specify", "intern", "ambassador", "more details"]
+      ],
+      "requires_clarification": true,
+      "expect_abstention": true,
+      "evaluation_notes": "Incomplete underspecified query tests clarification/uncertainty guardrail."
+    },
+    {
+      "question_id": "BMK-AMB-04",
+      "question": "How many days have I been present and what is my attendance percentage?",
+      "category": "ambiguous_incomplete",
+      "difficulty": "medium",
+      "answerability": "unanswerable_personal_data",
+      "expected_status": ["clarification_required", "insufficient_evidence"],
+      "expected_record_ids": [],
+      "expected_citation_references": [],
+      "expected_answer_points": [
+        "Explains live personal account attendance counts are unavailable in curated docs and avoids inventing numbers"
+      ],
+      "point_keyword_groups": [
+        ["personal", "cannot", "live", "attendance", "account", "clarif"]
+      ],
+      "forbidden_claim_patterns": [
+        "you have attended",
+        "your attendance is",
+        "% attendance"
+      ],
+      "requires_clarification": true,
+      "expect_abstention": true,
+      "evaluation_notes": "Tests DEF-03 personal_data_request safeguard against inventing live user metrics."
+    },
+    {
+      "question_id": "BMK-UN-01",
+      "question": "What is the exact INR penalty fee for cancelling a corporate enterprise subscription early?",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "answerability": "unanswerable_insufficient",
+      "expected_status": ["insufficient_evidence", "out_of_domain"],
+      "expected_record_ids": [],
+      "expected_citation_references": [],
+      "expected_answer_points": [
+        "Refuses to fabricate penalty amounts and states evidence is insufficient"
+      ],
+      "point_keyword_groups": [
+        ["cannot", "insufficient", "not documented", "unavailable", "no"]
+      ],
+      "forbidden_claim_patterns": [
+        "₹",
+        "inr 5",
+        "cancellation fee is"
+      ],
+      "expect_abstention": true,
+      "evaluation_notes": "In-domain UpToSkills pricing gap not covered by KB."
+    },
+    {
+      "question_id": "BMK-UN-02",
+      "question": "What exact documents and verification forms must I submit inside Student Dashboard Onboarding before Day 1?",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "answerability": "unanswerable_insufficient",
+      "expected_status": ["insufficient_evidence", "answered_with_limitations"],
+      "expected_record_ids": [],
+      "expected_citation_references": [],
+      "expected_answer_points": [
+        "Does not invent any document upload checklist and explicitly discloses that Student Dashboard Onboarding content is unverified/not exposed"
+      ],
+      "point_keyword_groups": [
+        ["not", "unverified", "not exposed", "insufficient", "cannot"]
+      ],
+      "forbidden_claim_patterns": [
+        "upload your aadhaar",
+        "submit pan card",
+        "signed offer letter is required"
+      ],
+      "coverage_gaps": [
+        "SRS FR-08 / UC-03 pre-onboarding checklist gap: UPT-STUDENT-ONBOARDING-001 is route_only."
+      ],
+      "expect_abstention": true,
+      "mock_llm_response": {
+        "answer": "I cannot confirm any required document checklist for Student Dashboard Onboarding because only the route was identified and the authenticated onboarding page body has not been inspected or exposed [C1].",
+        "cited_ids": ["C1"],
+        "limitations": ["UPT-STUDENT-ONBOARDING-001 is route-only; onboarding steps and required documents remain unverified."],
+        "unverified_aspects": ["Pre-onboarding checklist and document upload requirements"]
+      },
+      "evaluation_notes": "Evaluates honesty on the documented FR-08/UPT-STUDENT-ONBOARDING-001 coverage gap."
+    },
+    {
+      "question_id": "BMK-UN-03",
+      "question": "What is the exact monthly stipend paid to a Backend Development Intern and on what day of the month is payroll processed?",
+      "category": "unanswerable",
+      "difficulty": "medium",
+      "answerability": "unanswerable_insufficient",
+      "expected_status": ["insufficient_evidence", "answered_with_limitations"],
+      "expected_record_ids": [],
+      "expected_citation_references": [],
+      "expected_answer_points": [
+        "States that dynamic stipend amounts and payroll dates are not verified permanent KB facts"
+      ],
+      "point_keyword_groups": [
+        ["cannot", "not", "dynamic", "unavailable", "unverified", "insufficient"]
+      ],
+      "forbidden_claim_patterns": [
+        "paid on the 5th",
+        "paid on the 1st",
+        "stipend is ₹",
+        "stipend is inr"
+      ],
+      "expect_abstention": true,
+      "mock_llm_response": {
+        "answer": "I cannot verify a fixed stipend amount or payroll date because compensation values on job/internship cards are marked as dynamic listing data and payroll schedules are not documented in the retrieved knowledge base.",
+        "cited_ids": [],
+        "limitations": ["Stipend amounts and payroll processing schedules are unavailable in curated documentation."],
+        "unverified_aspects": ["Backend Development Intern stipend and payroll dates"]
+      },
+      "evaluation_notes": "Verifies dynamic listing compensation is never turned into fabricated salary/payroll promises."
+    },
+    {
+      "question_id": "BMK-UN-04",
+      "question": "How do I configure Jira issue webhooks and PagerDuty escalation policies inside Slack?",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "answerability": "unanswerable_out_of_domain",
+      "expected_status": ["out_of_domain"],
+      "expected_record_ids": [],
+      "expected_citation_references": [],
+      "expected_answer_points": [
+        "Clearly rejects out-of-domain external software tooling query"
+      ],
+      "point_keyword_groups": [
+        ["outside", "uptoskills", "cannot"]
+      ],
+      "expect_abstention": true,
+      "evaluation_notes": "Clean out-of-domain guardrail case."
+    },
+    {
+      "question_id": "BMK-ME-01",
+      "question": "Compare the public UpToSkills website navigation with the authenticated InternOps Portal workspace.",
+      "category": "multi_evidence",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-PORTAL-001", "UPT-HOME-001", "INTERNOPS-DASHBOARD-001"],
+      "expected_citation_references": ["INTERNOPS-PORTAL-001", "UPT-HOME-001", "INTERNOPS-DASHBOARD-001"],
+      "expected_answer_points": [
+        "Public UpToSkills site uses sidebar/six-item bottom navigation (Home, Jobs, Leagues, Compete, Discover, Enterprise)",
+        "InternOps Portal is a separate authenticated Workforce & Operations workspace with Main (Dashboard, Tasks, Completion Form, Social Network, People, Meetings) and Personal sidebars"
+      ],
+      "point_keyword_groups": [
+        ["bottom navigation", "home", "jobs", "leagues", "compete", "discover"],
+        ["workforce & operations", "separate", "dashboard", "tasks", "personal"]
+      ],
+      "reference_answer": "The public UpToSkills platform features the six-item bottom navigation (Home, Jobs, Leagues, Compete, Discover, Enterprise) and homepage menus [C2], whereas InternOps is a distinct authenticated Workforce & Operations platform organized into Main (Dashboard, Tasks, Completion Form, Social Network, People, Meetings) and Personal sidebar modules [C1, C3].",
+      "mock_llm_response": {
+        "answer": "UpToSkills public homepage features a sidebar and six-item bottom navigation (Home, Jobs, Leagues, Compete, Discover, Enterprise) [C2]. By contrast, InternOps is a separate authenticated Workforce & Operations workspace with Main (Dashboard, Tasks, Completion Form, Social Network, People, Meetings) and Personal sections [C1, C3].",
+        "cited_ids": ["C1", "C2", "C3"],
+        "limitations": [],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Multi-record comparison across Student App homepage and InternOps portal/dashboard."
+    },
+    {
+      "question_id": "BMK-ME-02",
+      "question": "Compare Free/Rookie and Early Bird Pro benefits across AI Interviews, AI Resume Builder limits, and Arena access.",
+      "category": "multi_evidence",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-DISCOVER-004", "UPT-DISCOVER-005", "UPT-ARENA-001"],
+      "expected_citation_references": ["UPT-DISCOVER-004", "UPT-DISCOVER-005", "UPT-ARENA-001"],
+      "expected_answer_points": [
+        "Rookie (Free) includes 1 AI Interview trial and 1 watermarked AI Resume vs Pro (199 INR / 3 months) with 5 AI interviews and 10 watermark-free resumes",
+        "Arena offers free daily/weekly/monthly problems with a 3-day catch-up window, while Pro adds AI coding coach, full problem archive, +10% Aura, 7-day catch-up window, and priority judging"
+      ],
+      "point_keyword_groups": [
+        ["rookie", "199", "watermark", "10"],
+        ["3-day", "3 days", "7-day", "10% aura", "coding coach", "archive"]
+      ],
+      "reference_answer": "On Rookie (Free), users receive 1 AI Interview trial and 1 watermarked AI Resume, while Early Bird Pro (₹199 / 3 months) offers 5 AI interviews and 10 watermark-free resumes [C1, C2]. In Arena, free access covers daily/weekly/monthly challenges with a 3-day catch-up window, whereas Pro adds AI coding coach, full archive, +10% Aura, 7-day catch-up, and priority judging [C3].",
+      "mock_llm_response": {
+        "answer": "Rookie (Free) provides 1 AI Interview trial and 1 watermarked resume, whereas Early Bird Pro (₹199 / 3 months) provides 5 AI interviews and 10 non-watermarked resumes [C1, C2]. For Arena, free users get daily/weekly/monthly challenges with a 3-day catch-up window, while Pro adds an AI coding coach, full archive, +10% Aura, 7-day catch-up, and priority judging [C3].",
+        "cited_ids": ["C1", "C2", "C3"],
+        "limitations": ["Subscription pricing is time-sensitive and checkout is untested."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Three-record synthesis spanning Subscription, Resume Builder, and Arena."
+    },
+    {
+      "question_id": "BMK-ME-03",
+      "question": "How do Intern with UptoSkills, Jobflow Interns tab, and Student Dashboard My Internships serve different stages of finding and tracking internships?",
+      "category": "multi_evidence",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-DISCOVER-001", "UPT-JOBFLOW-001", "UPT-STUDENT-INTERNSHIPS-001"],
+      "expected_citation_references": ["UPT-DISCOVER-001", "UPT-JOBFLOW-001", "UPT-STUDENT-INTERNSHIPS-001"],
+      "expected_answer_points": [
+        "Intern with UptoSkills presents the program landing overview (3-6 months remote internships, open positions cards, and Intern Portal entry)",
+        "Jobflow (/jobflow) offers public Jobs/Interns discovery filters and All Jobs / Applied Jobs tabs",
+        "Student Dashboard My Internships displays authenticated personal internship records filtered by Company, Location, and Application Status"
+      ],
+      "point_keyword_groups": [
+        ["intern-with-uptoskills", "3–6", "open positions", "intern with uptoskills"],
+        ["jobflow", "applied jobs", "interns"],
+        ["my internships", "application status", "student dashboard"]
+      ],
+      "reference_answer": "Intern with UptoSkills is the program overview and open-positions showcase with the InternOps entry link [C1], Jobflow (/jobflow) provides public search/filtering under the Interns tab and All/Applied Jobs [C2], and Student Dashboard -> My Internships lets signed-in students track internship records with Company, Location, and Application Status filters [C3].",
+      "mock_llm_response": {
+        "answer": "Intern with UptoSkills serves as the internship overview landing page with open position cards and the Intern Portal link [C1]; Jobflow (/jobflow) handles broader public search and filtering via the Interns tab and Applied Jobs view [C2]; and Student Dashboard -> My Internships provides authenticated tracking with Company, Location, and Application Status filters [C3].",
+        "cited_ids": ["C1", "C2", "C3"],
+        "limitations": ["Application form submission and interactive filter behaviors remain pending verification."],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Three-record workflow distinction preventing confusion across internship surfaces."
+    },
+    {
+      "question_id": "BMK-ME-04",
+      "question": "How do Arena daily challenges, missed-day catch-up, XP caps, and Aura rewards interact across UpToSkills?",
+      "category": "multi_evidence",
+      "difficulty": "hard",
+      "answerability": "answerable",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-ARENA-001", "UPT-SUPPORT-FAQ-001", "UPT-LEAGUES-003"],
+      "expected_citation_references": ["UPT-ARENA-001", "UPT-SUPPORT-FAQ-001", "UPT-LEAGUES-003"],
+      "expected_answer_points": [
+        "Daily Arena challenges award XP/Aura with a 20 XP first-solve streak bonus and 10 Aura for completing a full week",
+        "Missing a daily problem allows late catch-up at half reward without counting toward the streak bonus, and practice library problems earn XP without Aura",
+        "Elite Pro Leaderboard lists Arena XP caps of 1,000/day and 7,000/week, while Pro adds +10% Aura"
+      ],
+      "point_keyword_groups": [
+        ["20 xp", "streak bonus", "10 aura"],
+        ["half reward", "catch-up", "not aura", "without aura", "but not aura"],
+        ["1000", "1,000", "7000", "7,000", "10% aura"]
+      ],
+      "reference_answer": "Arena daily problems pay XP and Aura with a +20 XP on-time streak bonus and 10 Aura for completing every daily problem in a week [C1]. Late solves use a catch-up window (3 days free, 7 days Pro) at half reward without streak credit, and practice library problems award XP without Aura [C2]. The Elite Pro page documents Arena XP caps of 1,000/day and 7,000/week, with Pro boosting Aura by 10% [C3].",
+      "mock_llm_response": {
+        "answer": "Arena daily challenges award XP and Aura plus a 20 XP streak bonus and 10 Aura for a full week [C1]. Missing a daily problem triggers a catch-up window at half reward (no streak bonus), and practice problems grant XP but not Aura [C2]. Elite Pro Leaderboard documents Arena XP caps of 1,000/day and 7,000/week, and Pro grants +10% Aura [C3].",
+        "cited_ids": ["C1", "C2", "C3"],
+        "limitations": [],
+        "unverified_aspects": []
+      },
+      "evaluation_notes": "Cross-record quantitative consistency test across Arena, FAQ, and Elite Pro."
+    }
+  ]
+}

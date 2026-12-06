@@ -17,11 +17,13 @@ Step order (new files):
 
 import json
 import logging
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from backend.config import ENABLE_DUPLICATE_DETECTION, ENABLE_MULTIMODAL
+from backend.config import ENABLE_DUPLICATE_DETECTION, is_multimodal_enabled
+from backend.retrieval.auth import AuthorizationError, TrustedAuthContext, validate_trusted_auth
 from backend.ingestion.audio_transcriber import (
     AUDIO_EXTENSIONS,
     VIDEO_EXTENSIONS,
@@ -71,7 +73,8 @@ class IngestionPipeline:
         embedding_service: Optional[EmbeddingService] = None,
         vector_store: Optional[VectorStoreManager] = None,
         enable_duplicate_detection: bool = ENABLE_DUPLICATE_DETECTION,
-        enable_multimodal: bool = ENABLE_MULTIMODAL,
+        enable_multimodal: Optional[bool] = None,
+        require_owner: bool = False,
     ):
         self.validator = validator or FileValidator()
         self.storage = storage_manager or StorageManager()
@@ -79,31 +82,79 @@ class IngestionPipeline:
         self.embeddings = embedding_service or EmbeddingService()
         self.vector_store = vector_store or VectorStoreManager(embedding_service=self.embeddings)
         self.enable_duplicate_detection = enable_duplicate_detection
-        self.enable_multimodal = enable_multimodal
+        self.enable_multimodal = (
+            is_multimodal_enabled() if enable_multimodal is None else bool(enable_multimodal)
+        )
+        self.require_owner = require_owner
+        self._dedup_guard = threading.Lock()
+        self._dedup_key_locks: Dict[Tuple[str, str], threading.RLock] = {}
+
+    def _get_dedup_lock(self, owner_user_id: Optional[str], sha256_hash: str) -> threading.RLock:
+        key = (owner_user_id or "__legacy_unowned__", sha256_hash)
+        with self._dedup_guard:
+            lock = self._dedup_key_locks.get(key)
+            if lock is None:
+                lock = threading.RLock()
+                self._dedup_key_locks[key] = lock
+            return lock
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    def process_file(self, filename: str, content: bytes) -> IngestionResult:
+    def process_authenticated_file(
+        self,
+        filename: str,
+        content: bytes,
+        auth_context: TrustedAuthContext,
+        session_id: Optional[str] = None,
+        visibility: str = "private",
+    ) -> IngestionResult:
+        """
+        Fail-closed entry point requiring a verified, server-sealed
+        TrustedAuthContext before ingesting any user document.
+        """
+        validated_auth = validate_trusted_auth(auth_context)
+        return self.process_file(
+            filename=filename,
+            content=content,
+            auth_context=validated_auth,
+            session_id=session_id,
+            visibility=visibility,
+        )
+
+    def process_file(
+        self,
+        filename: str,
+        content: bytes,
+        auth_context: Optional[TrustedAuthContext] = None,
+        session_id: Optional[str] = None,
+        visibility: str = "private",
+    ) -> IngestionResult:
         """
         Executes ingestion for a single file:
         1. Validates format, size, header/corruption, and sanitizes filename.
-        2. Detects duplicates via SHA-256 hash. On duplicate, retrieves existing
-           extraction so the caller never sees "no data".
-        3. Persists file to category storage folder.
-        4. Saves persistent metadata to SQLite.
-        5. Extracts text (PDF, DOCX, TXT) or transcribes audio; persists result.
-        6. Preprocesses and chunks content with token estimation.
-        7. Returns IngestionResult with separate upload_success and extraction_status.
-
-        Returns an IngestionResult with:
-          - success         : True when file was stored (new) or is a known dup.
-          - upload_success  : True only for genuinely new files.
-          - extraction_status: 'success' | 'failed' | 'not_applicable' | 'retrieved'
-          - extracted_content: the extraction dict (new or retrieved from DB).
-          - extraction_error : populated when extraction raised an exception.
+        2. Validates caller TrustedAuthContext (fail-closed if require_owner=True or context supplied).
+        3. Claims unique document row atomically with owner-scoped SHA-256 deduplication.
+        4. Persists file to category storage folder.
+        5. Extracts text / transcribes audio / runs OCR; persists extraction result.
+        6. Preprocesses, chunks, and attaches ownership/provenance metadata.
+        7. Generates embeddings and indexes into ChromaDB with ownership metadata.
         """
+        if self.require_owner or auth_context is not None:
+            verified_ctx: Optional[TrustedAuthContext] = validate_trusted_auth(auth_context)
+            eff_owner: Optional[str] = verified_ctx.user_id
+            eff_session: Optional[str] = (
+                session_id.strip()
+                if isinstance(session_id, str) and session_id.strip()
+                else verified_ctx.session_id
+            )
+        else:
+            verified_ctx = None
+            eff_owner = None
+            eff_session = session_id.strip() if isinstance(session_id, str) and session_id.strip() else None
+
+        eff_visibility = (visibility or "private").strip() or "private"
 
         # ── Step 1: Validation ────────────────────────────────────────────
         validation_res = self.validator.validate(filename, content)
@@ -116,143 +167,192 @@ class IngestionPipeline:
                 message=validation_res.error_message or "Validation failed.",
             )
 
-        # ── Step 2: Duplicate Detection ───────────────────────────────────
-        if self.enable_duplicate_detection and validation_res.sha256_hash:
-            existing = self.metadata.get_by_hash(validation_res.sha256_hash)
-            if existing:
-                return self._handle_duplicate(existing, validation_res)
-
-        # ── Step 3: Store File ────────────────────────────────────────────
-        doc_id    = self.storage.generate_document_id()
+        sha256_hash = validation_res.sha256_hash or ""
         safe_name = validation_res.safe_filename or "document.bin"
-        category  = validation_res.category or "documents"
+        category = validation_res.category or "documents"
 
-        abs_path, rel_path = self.storage.save_file(
-            document_id=doc_id,
-            safe_filename=safe_name,
-            category=category,
-            content=content,
-        )
-        logger.info("File stored: doc_id=%s path=%s", doc_id, rel_path)
+        dedup_lock = self._get_dedup_lock(eff_owner, sha256_hash)
+        with dedup_lock:
+            # ── Step 2 & 4 (Atomic Owner-Scoped Claim / Duplicate Check) ──
+            doc_id = self.storage.generate_document_id()
+            timestamp_iso = datetime.now(timezone.utc).isoformat()
+            provisional_rel = f"{category}/{doc_id}_{safe_name}"
+            meta = DocumentMetadata(
+                document_id=doc_id,
+                original_filename=filename,
+                safe_filename=safe_name,
+                category=category,
+                file_type=validation_res.file_type or "",
+                mime_type=validation_res.mime_type or "application/octet-stream",
+                file_size_bytes=validation_res.file_size_bytes,
+                sha256_hash=sha256_hash,
+                storage_path=provisional_rel,
+                upload_timestamp=timestamp_iso,
+                status="stored",
+                owner_user_id=eff_owner,
+                session_id=eff_session,
+                visibility=eff_visibility,
+            )
 
-        # ── Step 4: Save Document Metadata ────────────────────────────────
-        timestamp_iso = datetime.now(timezone.utc).isoformat()
-        meta = DocumentMetadata(
-            document_id=doc_id,
-            original_filename=filename,
-            safe_filename=safe_name,
-            category=category,
-            file_type=validation_res.file_type or "",
-            mime_type=validation_res.mime_type or "application/octet-stream",
-            file_size_bytes=validation_res.file_size_bytes,
-            sha256_hash=validation_res.sha256_hash or "",
-            storage_path=rel_path,
-            upload_timestamp=timestamp_iso,
-            status="stored",
-        )
-        self.metadata.save(meta)
-
-        # ── Step 5: Text Extraction / Audio Transcription + Persistence ───
-        extracted_content, extraction_error, extraction_status = \
-            self._run_extraction_and_persist(doc_id, abs_path)
-
-        # Update document status and metadata_json
-        if extraction_status == "success":
-            if category in ("audio", "videos"):
-                meta.status = "transcribed"
-            elif category == "images":
-                meta.status = "ocr_extracted"
+            if self.enable_duplicate_detection and sha256_hash:
+                claimed_meta, is_new = self.metadata.claim_document_atomic(meta)
+                if not is_new:
+                    return self._handle_duplicate(claimed_meta, validation_res, auth_context=verified_ctx)
             else:
-                meta.status = "extracted"
-        else:
-            meta.status = "stored"
-
-        if category in ("audio", "videos") and extracted_content:
-            extra_meta = {
-                "transcription_status": extraction_status,
-                "transcript_path": extracted_content.get("transcript_path", f"transcripts/{doc_id}.json"),
-                "duration": extracted_content.get("duration", 0.0),
-                "language": extracted_content.get("language", "unknown"),
-                "segment_count": extracted_content.get("segment_count", 0),
-            }
-            if extraction_error:
-                extra_meta["error"] = extraction_error
-            meta.metadata_json = json.dumps(extra_meta)
-        elif category == "images" and extracted_content:
-            extra_meta = {
-                "ocr_status": extraction_status,
-                "extraction_method": extracted_content.get("extraction_method", "tesseract_ocr"),
-                "char_count": extracted_content.get("char_count", 0),
-                "word_count": extracted_content.get("word_count", 0),
-            }
-            if extraction_error:
-                extra_meta["error"] = extraction_error
-            meta.metadata_json = json.dumps(extra_meta)
-
-        self.metadata.save(meta)
-
-        # ── Step 6: Preprocessing and Chunking ────────────────────────────
-        preprocessed_content = []
-        suffix = abs_path.suffix.lower()
-        if extracted_content:
-            preprocessed_content = self._build_chunks(doc_id, filename, extracted_content, suffix)
-
-        # ── Step 7: Verify chunk token limits ─────────────────────────────
-        if preprocessed_content:
-            preprocessed_content = verify_chunk_tokens(preprocessed_content)
-
-        # ── Step 8: Embedding Generation & ChromaDB Vector Storage ────────
-        embedding_status = "not_applicable"
-        embedding_error = None
-        vector_count = 0
-
-        if preprocessed_content:
-            try:
-                # 1. Persist chunks in SQLite
-                self.metadata.save_chunks(doc_id, preprocessed_content)
-
-                # 2. Generate embeddings and store in ChromaDB
-                vector_count = self.vector_store.update_document(doc_id, preprocessed_content)
-                embedding_status = "indexed"
-                logger.info(
-                    "Generated embeddings and indexed %d chunks for doc_id=%s in ChromaDB",
-                    vector_count,
-                    doc_id,
-                )
-
-                # Update metadata status to reflect vector indexing
-                meta.status = "indexed"
                 self.metadata.save(meta)
-            except Exception as exc:
-                embedding_error = str(exc)
-                embedding_status = "failed"
-                logger.error(
-                    "Embedding generation/vector storage failed for doc_id=%s: %s",
-                    doc_id,
-                    exc,
+
+            # ── Step 3: Persist Physical File ─────────────────────────────
+            try:
+                abs_path, rel_path = self.storage.save_file(
+                    document_id=doc_id,
+                    safe_filename=safe_name,
+                    category=category,
+                    content=content,
                 )
+            except Exception:
+                # Prevent orphaned SQLite metadata claim if physical write fails
+                self.metadata.delete(doc_id)
+                raise
 
-        return IngestionResult(
-            success=True,
-            upload_success=True,
-            document_id=doc_id,
-            validation_result=validation_res,
-            metadata=meta,
-            extracted_content=extracted_content,
-            extraction_error=extraction_error,
-            extraction_status=extraction_status,
-            preprocessed_content=preprocessed_content,
-            embedding_status=embedding_status,
-            embedding_error=embedding_error,
-            vector_count=vector_count,
-            message="Document successfully validated, stored, and processed.",
-        )
+            if rel_path != meta.storage_path:
+                meta.storage_path = rel_path
+                self.metadata.save(meta)
+            logger.info("File stored: doc_id=%s path=%s owner=%s", doc_id, rel_path, eff_owner)
 
-    def process_batch(self, files: List[Tuple[str, bytes]]) -> List[IngestionResult]:
-        """Processes multiple uploaded files in sequence."""
-        return [self.process_file(filename, content) for filename, content in files]
+            # ── Step 5: Text Extraction / Audio Transcription + Persistence
+            extracted_content, extraction_error, extraction_status = \
+                self._run_extraction_and_persist(doc_id, abs_path)
 
-    def get_or_reextract(self, document_id: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+            self._apply_extraction_status_to_meta(
+                meta=meta,
+                category=category,
+                extraction_status=extraction_status,
+                extracted_content=extracted_content,
+                extraction_error=extraction_error,
+            )
+
+            self.metadata.save(meta)
+
+            # ── Step 6: Preprocessing and Chunking ────────────────────────
+            preprocessed_content = []
+            suffix = abs_path.suffix.lower()
+            if self._has_indexable_content(extracted_content, extraction_status):
+                preprocessed_content = self._build_chunks(doc_id, filename, extracted_content, suffix)
+
+            # ── Step 7: Verify chunk token limits & attach ownership ──────
+            if preprocessed_content:
+                preprocessed_content = verify_chunk_tokens(preprocessed_content)
+                self._attach_ownership_to_chunks(preprocessed_content, meta)
+
+            # ── Step 8: Embedding Generation & ChromaDB Vector Storage ────
+            embedding_status = "not_applicable"
+            embedding_error = None
+            vector_count = 0
+
+            if preprocessed_content:
+                try:
+                    self.metadata.save_chunks(doc_id, preprocessed_content)
+                    vector_count = self.vector_store.update_document(
+                        doc_id,
+                        preprocessed_content,
+                        owner_user_id=meta.owner_user_id,
+                        session_id=meta.session_id,
+                        visibility=meta.visibility,
+                        source_type="uploaded_document",
+                    )
+                    embedding_status = "indexed"
+                    logger.info(
+                        "Generated embeddings and indexed %d chunks for doc_id=%s in ChromaDB",
+                        vector_count,
+                        doc_id,
+                    )
+                    meta.status = "indexed"
+                    self.metadata.save(meta)
+                except Exception as exc:
+                    embedding_error = str(exc)
+                    embedding_status = "failed"
+                    logger.error(
+                        "Embedding generation/vector storage failed for doc_id=%s: %s",
+                        doc_id,
+                        exc,
+                    )
+
+            return IngestionResult(
+                success=True,
+                upload_success=True,
+                document_id=doc_id,
+                validation_result=validation_res,
+                metadata=meta,
+                extracted_content=extracted_content,
+                extraction_error=extraction_error,
+                extraction_status=extraction_status,
+                preprocessed_content=preprocessed_content,
+                embedding_status=embedding_status,
+                embedding_error=embedding_error,
+                vector_count=vector_count,
+                message="Document successfully validated, stored, and processed.",
+            )
+
+    @staticmethod
+    def _attach_ownership_to_chunks(
+        chunks: List[Dict[str, Any]],
+        meta: DocumentMetadata,
+    ) -> None:
+        """Attaches authoritative SQLite ownership & provenance fields to chunks."""
+        for chunk in chunks:
+            chunk["source_type"] = "uploaded_document"
+            chunk["visibility"] = meta.visibility or "private"
+            if meta.owner_user_id is not None:
+                chunk["owner_user_id"] = meta.owner_user_id
+            if meta.session_id:
+                chunk["session_id"] = meta.session_id
+
+    def process_batch(
+        self,
+        files: List[Tuple[str, bytes]],
+        auth_context: Optional[TrustedAuthContext] = None,
+        session_id: Optional[str] = None,
+        visibility: str = "private",
+    ) -> List[IngestionResult]:
+        """Processes multiple uploaded files in sequence under the same caller scope."""
+        return [
+            self.process_file(
+                filename,
+                content,
+                auth_context=auth_context,
+                session_id=session_id,
+                visibility=visibility,
+            )
+            for filename, content in files
+        ]
+
+    def _authorize_document_access(
+        self,
+        doc_meta: Optional[DocumentMetadata],
+        auth_context: Optional[TrustedAuthContext],
+    ) -> Optional[str]:
+        """Enforces fail-closed ownership checks on lifecycle mutations when required or owned."""
+        owned_doc = doc_meta is not None and doc_meta.owner_user_id is not None
+        if not (self.require_owner or auth_context is not None or owned_doc):
+            return None
+
+        verified = validate_trusted_auth(auth_context)
+        if doc_meta is not None:
+            if doc_meta.owner_user_id is None:
+                raise AuthorizationError(
+                    f"Legacy unowned document '{doc_meta.document_id}' cannot be accessed under user ownership enforcement."
+                )
+            if doc_meta.owner_user_id != verified.user_id:
+                raise AuthorizationError(
+                    f"Caller '{verified.user_id}' is not authorized to access document '{doc_meta.document_id}'."
+                )
+        return verified.user_id
+
+    def get_or_reextract(
+        self,
+        document_id: str,
+        auth_context: Optional[TrustedAuthContext] = None,
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """
         Retrieve a document's persisted extraction/transcript, or re-run
         extraction/transcription from the stored file when the record is missing.
@@ -262,6 +362,9 @@ class IngestionPipeline:
         Returns:
             (extraction_dict, error_string) — error_string is None on success.
         """
+        meta = self.metadata.get_by_id(document_id)
+        self._authorize_document_access(meta, auth_context)
+
         # 1. Try DB first
         cached = self.metadata.get_extraction(document_id)
         if cached is not None and cached.get("extraction_status") != "failed":
@@ -286,25 +389,15 @@ class IngestionPipeline:
         if not abs_path.exists():
             return None, f"Physical file missing on disk: {abs_path}"
 
-        extracted, error, _ = self._run_extraction_and_persist(document_id, abs_path)
-        if extracted and meta.category in ("audio", "videos"):
-            meta.status = "transcribed"
-            meta.metadata_json = json.dumps({
-                "transcription_status": "success",
-                "transcript_path": extracted.get("transcript_path", f"transcripts/{document_id}.json"),
-                "duration": extracted.get("duration", 0.0),
-                "language": extracted.get("language", "unknown"),
-                "segment_count": extracted.get("segment_count", 0),
-            })
-            self.metadata.save(meta)
-        elif extracted and meta.category == "images":
-            meta.status = "ocr_extracted"
-            meta.metadata_json = json.dumps({
-                "ocr_status": "success",
-                "extraction_method": extracted.get("extraction_method", "tesseract_ocr"),
-                "char_count": extracted.get("char_count", 0),
-                "word_count": extracted.get("word_count", 0),
-            })
+        extracted, error, ext_status = self._run_extraction_and_persist(document_id, abs_path)
+        if ext_status in ("success", "partial", "failed"):
+            self._apply_extraction_status_to_meta(
+                meta=meta,
+                category=meta.category,
+                extraction_status=ext_status,
+                extracted_content=extracted,
+                extraction_error=error,
+            )
             self.metadata.save(meta)
 
         return extracted, error
@@ -317,6 +410,8 @@ class IngestionPipeline:
         self,
         existing: DocumentMetadata,
         validation_res: ValidationResult,
+        *,
+        auth_context: Optional[TrustedAuthContext] = None,
     ) -> IngestionResult:
         """
         Build and return the IngestionResult for a duplicate upload.
@@ -346,23 +441,41 @@ class IngestionPipeline:
         )
 
         # Retrieve extraction — may trigger re-extraction if record missing
-        extracted_content, extraction_error = self.get_or_reextract(existing.document_id)
-        extraction_status = "retrieved" if extracted_content else (
-            "failed" if extraction_error else "not_applicable"
+        extracted_content, extraction_error = self.get_or_reextract(
+            existing.document_id,
+            auth_context=auth_context,
         )
+        extraction_stats = self.metadata.get_extraction_stats(existing.document_id)
+        db_ext_status = (extraction_stats or {}).get("extraction_status")
+        if db_ext_status in ("failed", "partial") and extracted_content is not None:
+            extraction_status = "failed" if db_ext_status == "failed" else "retrieved"
+        elif extracted_content is not None and not extraction_error:
+            extraction_status = "retrieved"
+        elif extraction_error:
+            extraction_status = "failed"
+        else:
+            extraction_status = "not_applicable"
 
         # Retrieve chunks and vector count from existing document
         chunks = self.metadata.get_chunks(existing.document_id)
         vector_count = self.vector_store.count_by_document(existing.document_id)
 
-        # If chunks/vectors not yet generated for this existing doc, generate them now
-        if not chunks and extracted_content:
+        # If chunks/vectors not yet generated for this existing doc, generate them only if indexable
+        if not chunks and self._has_indexable_content(extracted_content, extraction_status):
             suffix = Path(existing.storage_path).suffix.lower()
             chunks = self._build_chunks(existing.document_id, existing.original_filename, extracted_content, suffix)
             if chunks:
                 chunks = verify_chunk_tokens(chunks)
+                self._attach_ownership_to_chunks(chunks, existing)
                 self.metadata.save_chunks(existing.document_id, chunks)
-                vector_count = self.vector_store.update_document(existing.document_id, chunks)
+                vector_count = self.vector_store.update_document(
+                    existing.document_id,
+                    chunks,
+                    owner_user_id=existing.owner_user_id,
+                    session_id=existing.session_id,
+                    visibility=existing.visibility,
+                    source_type="uploaded_document",
+                )
 
         embedding_status = "retrieved" if vector_count > 0 else "not_applicable"
 
@@ -384,9 +497,13 @@ class IngestionPipeline:
             ),
         )
 
-    def delete_document(self, document_id: str) -> bool:
+    def delete_document(
+        self,
+        document_id: str,
+        auth_context: Optional[TrustedAuthContext] = None,
+    ) -> bool:
         """
-        Completely deletes a document:
+        Completely deletes a document after enforcing ownership checks:
         1. Deletes associated vectors from ChromaDB.
         2. Deletes chunks, extraction records, and metadata from SQLite.
         3. Deletes physical file and any transcript JSON from disk.
@@ -394,6 +511,7 @@ class IngestionPipeline:
         Returns True if records or files were removed.
         """
         doc_meta = self.metadata.get_by_id(document_id)
+        self._authorize_document_access(doc_meta, auth_context)
         deleted_file = False
         if doc_meta:
             deleted_file = self.storage.delete_file(doc_meta.storage_path)
@@ -406,12 +524,17 @@ class IngestionPipeline:
         deleted_meta = self.metadata.delete(document_id)
         return deleted_meta or deleted_file
 
-    def reprocess_document(self, document_id: str) -> Optional[IngestionResult]:
+    def reprocess_document(
+        self,
+        document_id: str,
+        auth_context: Optional[TrustedAuthContext] = None,
+    ) -> Optional[IngestionResult]:
         """
         Reprocesses an existing document without creating duplicate records:
         re-extracts, re-chunks, regenerates embeddings, and updates ChromaDB and SQLite.
         """
         doc_meta = self.metadata.get_by_id(document_id)
+        self._authorize_document_access(doc_meta, auth_context)
         if not doc_meta:
             return None
 
@@ -419,10 +542,14 @@ class IngestionPipeline:
         if not abs_path.exists():
             return None
 
-        extracted_content, extraction_error = self.get_or_reextract(document_id)
+        extracted_content, extraction_error = self.get_or_reextract(document_id, auth_context=auth_context)
+        extraction_stats = self.metadata.get_extraction_stats(document_id)
+        rep_status = (extraction_stats or {}).get("extraction_status") or (
+            "failed" if extraction_error else ("success" if extracted_content else "not_applicable")
+        )
         suffix = abs_path.suffix.lower()
         chunks = []
-        if extracted_content:
+        if self._has_indexable_content(extracted_content, rep_status):
             chunks = self._build_chunks(document_id, doc_meta.original_filename, extracted_content, suffix)
             if chunks:
                 chunks = verify_chunk_tokens(chunks)
@@ -432,14 +559,26 @@ class IngestionPipeline:
         embedding_error = None
         if chunks:
             try:
+                self._attach_ownership_to_chunks(chunks, doc_meta)
                 self.metadata.save_chunks(document_id, chunks)
-                vector_count = self.vector_store.update_document(document_id, chunks)
+                vector_count = self.vector_store.update_document(
+                    document_id,
+                    chunks,
+                    owner_user_id=doc_meta.owner_user_id,
+                    session_id=doc_meta.session_id,
+                    visibility=doc_meta.visibility,
+                    source_type="uploaded_document",
+                )
                 embedding_status = "indexed"
                 doc_meta.status = "indexed"
                 self.metadata.save(doc_meta)
             except Exception as exc:
                 embedding_error = str(exc)
                 embedding_status = "failed"
+        else:
+            # Ensure stale chunks/vectors never linger when reprocess extraction fails or is empty
+            self.vector_store.delete_document(document_id)
+            self.metadata.delete_chunks(document_id)
 
         val_res = ValidationResult(
             is_valid=True,
@@ -459,7 +598,7 @@ class IngestionPipeline:
             metadata=doc_meta,
             extracted_content=extracted_content,
             extraction_error=extraction_error,
-            extraction_status="success" if extracted_content else "failed",
+            extraction_status=rep_status,
             preprocessed_content=chunks if chunks else None,
             embedding_status=embedding_status,
             embedding_error=embedding_error,
@@ -639,6 +778,100 @@ class IngestionPipeline:
 
         return chunks_result
 
+    @staticmethod
+    def _has_indexable_content(
+        extracted_content: Optional[Dict[str, Any]],
+        extraction_status: str,
+    ) -> bool:
+        """Prevents failed, error-only, or completely empty extraction payloads from entering chunking/indexing."""
+        if extraction_status in ("failed", "not_applicable") or not isinstance(extracted_content, dict):
+            return False
+        raw_text = str(extracted_content.get("raw_text") or extracted_content.get("text") or "").strip()
+        segments = extracted_content.get("segments") or []
+        has_segments = any(
+            isinstance(seg, dict) and str(seg.get("text") or "").strip()
+            for seg in segments
+        )
+        if not raw_text and not has_segments:
+            return False
+        if extracted_content.get("success") is False:
+            return False
+        return True
+
+    @staticmethod
+    def _classify_document_extraction(extracted: Dict[str, Any]) -> Tuple[str, Optional[str]]:
+        """Classifies document extraction outcome into ('success' | 'partial' | 'failed', error_msg)."""
+        raw_text = str(extracted.get("raw_text") or extracted.get("text") or "").strip()
+        char_count = int(extracted.get("char_count", 0) or len(raw_text))
+        explicit_err = extracted.get("error")
+        if explicit_err:
+            return ("partial", str(explicit_err)) if char_count > 0 else ("failed", str(explicit_err))
+
+        if extracted.get("file_type") == "pdf":
+            pages = extracted.get("pages") or []
+            failed_scanned = [
+                p.get("page_number")
+                for p in pages
+                if isinstance(p, dict)
+                and p.get("is_scanned")
+                and p.get("extraction_method") in ("ocr_failed", "ocr_unavailable", "ocr_empty")
+            ]
+            if failed_scanned:
+                reason = f"OCR failed or unavailable for scanned PDF page(s): {failed_scanned}."
+                return ("partial", reason) if char_count > 0 else ("failed", reason)
+        return "success", None
+
+    @staticmethod
+    def _apply_extraction_status_to_meta(
+        *,
+        meta: DocumentMetadata,
+        category: str,
+        extraction_status: str,
+        extracted_content: Optional[Dict[str, Any]],
+        extraction_error: Optional[str],
+    ) -> None:
+        """Applies unified extraction status and auxiliary JSON metadata to `DocumentMetadata`."""
+        if extraction_status == "success":
+            if category in ("audio", "videos"):
+                meta.status = "transcribed"
+            elif category == "images":
+                meta.status = "ocr_extracted"
+            else:
+                meta.status = "extracted"
+        elif extraction_status == "partial":
+            meta.status = "partially_extracted"
+        elif extraction_status == "failed":
+            meta.status = "extraction_failed"
+        else:
+            meta.status = "stored"
+
+        if category in ("audio", "videos") and isinstance(extracted_content, dict):
+            extra_meta: Dict[str, Any] = {
+                "transcription_status": extraction_status,
+                "transcript_path": extracted_content.get("transcript_path", f"transcripts/{meta.document_id}.json"),
+                "duration": extracted_content.get("duration", 0.0),
+                "language": extracted_content.get("language", "unknown"),
+                "segment_count": extracted_content.get("segment_count", 0),
+            }
+            if extraction_error:
+                extra_meta["error"] = extraction_error
+            meta.metadata_json = json.dumps(extra_meta)
+        elif category == "images" and isinstance(extracted_content, dict):
+            extra_meta = {
+                "ocr_status": extraction_status,
+                "extraction_method": extracted_content.get("extraction_method", "tesseract_ocr"),
+                "char_count": extracted_content.get("char_count", 0),
+                "word_count": extracted_content.get("word_count", 0),
+            }
+            if extraction_error:
+                extra_meta["error"] = extraction_error
+            meta.metadata_json = json.dumps(extra_meta)
+        elif extraction_error and extraction_status in ("partial", "failed"):
+            meta.metadata_json = json.dumps({
+                "extraction_status": extraction_status,
+                "error": extraction_error,
+            })
+
     def _run_extraction_and_persist(
         self,
         document_id: str,
@@ -649,7 +882,7 @@ class IngestionPipeline:
 
         Returns:
             (extracted_content, extraction_error, extraction_status)
-            extraction_status is one of: 'success' | 'failed' | 'not_applicable'
+            extraction_status is one of: 'success' | 'partial' | 'failed' | 'not_applicable'
         """
         ext = Path(abs_path).suffix.lower()
 
@@ -657,19 +890,43 @@ class IngestionPipeline:
         if ext in AUDIO_EXTENSIONS:
             try:
                 transcript = transcribe_audio(abs_path)
+                if not transcript.get("success", False):
+                    error_msg = transcript.get("error") or "Audio transcription failed."
+                    logger.error("Audio transcription failed: doc_id=%s error=%s", document_id, error_msg)
+                    self.metadata.save_extraction(
+                        document_id,
+                        {
+                            "file_type": ext.lstrip("."),
+                            "category": "audio",
+                            "raw_text": "",
+                            "char_count": 0,
+                            "word_count": 0,
+                            "segments": [],
+                        },
+                        extraction_status="failed",
+                        error_message=error_msg,
+                    )
+                    return None, error_msg, "failed"
+
                 # Save JSON transcript on disk
                 _, rel_transcript_path = self.storage.save_transcript_json(document_id, transcript)
                 transcript["transcript_path"] = rel_transcript_path
-
-                # Save into SQLite document_extraction
-                self.metadata.save_extraction(document_id, transcript, extraction_status="success")
+                ext_err = transcript.get("error")
+                status_val = "partial" if ext_err else "success"
+                self.metadata.save_extraction(
+                    document_id,
+                    transcript,
+                    extraction_status=status_val,
+                    error_message=ext_err,
+                )
                 logger.info(
-                    "Audio transcription succeeded: doc_id=%s duration=%.2fs segments=%d",
+                    "Audio transcription %s: doc_id=%s duration=%.2fs segments=%d",
+                    status_val,
                     document_id,
                     transcript.get("duration", 0.0),
                     transcript.get("segment_count", 0),
                 )
-                return transcript, None, "success"
+                return transcript, ext_err, status_val
             except Exception as exc:
                 error_msg = str(exc)
                 logger.error("Audio transcription failed: doc_id=%s error=%s", document_id, error_msg)
@@ -698,21 +955,38 @@ class IngestionPipeline:
                 if transcript.get("success"):
                     _, rel_transcript_path = self.storage.save_transcript_json(document_id, transcript)
                     transcript["transcript_path"] = rel_transcript_path
-                    self.metadata.save_extraction(document_id, transcript, extraction_status="success")
+                    ext_err = transcript.get("error")
+                    status_val = "partial" if ext_err else "success"
+                    self.metadata.save_extraction(
+                        document_id,
+                        transcript,
+                        extraction_status=status_val,
+                        error_message=ext_err,
+                    )
                     logger.info(
-                        "Video transcription succeeded: doc_id=%s duration=%.2fs segments=%d",
+                        "Video transcription %s: doc_id=%s duration=%.2fs segments=%d",
+                        status_val,
                         document_id,
                         transcript.get("duration", 0.0),
                         transcript.get("segment_count", 0),
                     )
-                    return transcript, None, "success"
+                    return transcript, ext_err, status_val
                 else:
                     # Video had no audio stream or failed audio extraction — try frame OCR fallback
                     try:
                         frame_ocr = extract_video(abs_path)
                         if frame_ocr.get("char_count", 0) > 0:
-                            self.metadata.save_extraction(document_id, frame_ocr, extraction_status="success")
-                            return frame_ocr, None, "success"
+                            partial_reason = (
+                                f"Audio transcription unavailable ({transcript.get('error') or 'no audio'}); "
+                                "recovered text via video frame OCR."
+                            )
+                            self.metadata.save_extraction(
+                                document_id,
+                                frame_ocr,
+                                extraction_status="partial",
+                                error_message=partial_reason,
+                            )
+                            return frame_ocr, partial_reason, "partial"
                     except Exception:
                         pass
 
@@ -756,8 +1030,12 @@ class IngestionPipeline:
 
             try:
                 extracted = extract_image(abs_path)
-                if extracted.get("extraction_method") == "failed":
-                    err_msg = extracted.get("error") or "Image OCR extraction failed."
+                if extracted.get("extraction_method") in ("failed", "ocr_unavailable"):
+                    err_msg = extracted.get("error") or (
+                        "Tesseract OCR engine is not available."
+                        if extracted.get("extraction_method") == "ocr_unavailable"
+                        else "Image OCR extraction failed."
+                    )
                     self.metadata.save_extraction(
                         document_id,
                         extracted,
@@ -765,24 +1043,26 @@ class IngestionPipeline:
                         error_message=err_msg,
                     )
                     return None, err_msg, "failed"
-                elif extracted.get("extraction_method") == "ocr_unavailable":
-                    err_msg = extracted.get("error") or "Tesseract OCR engine is not available."
-                    self.metadata.save_extraction(
-                        document_id,
-                        extracted,
-                        extraction_status="failed",
-                        error_message=err_msg,
-                    )
-                    return None, err_msg, "failed"
-                else:
-                    self.metadata.save_extraction(document_id, extracted, extraction_status="success")
-                    logger.info(
-                        "Image OCR succeeded: doc_id=%s chars=%d words=%d",
-                        document_id,
-                        extracted.get("char_count", 0),
-                        extracted.get("word_count", 0),
-                    )
-                    return extracted, None, "success"
+                ext_err = extracted.get("error")
+                status_val = "partial" if ext_err and extracted.get("char_count", 0) > 0 else (
+                    "failed" if ext_err else "success"
+                )
+                self.metadata.save_extraction(
+                    document_id,
+                    extracted,
+                    extraction_status=status_val,
+                    error_message=ext_err,
+                )
+                if status_val == "failed":
+                    return None, str(ext_err), "failed"
+                logger.info(
+                    "Image OCR %s: doc_id=%s chars=%d words=%d",
+                    status_val,
+                    document_id,
+                    extracted.get("char_count", 0),
+                    extracted.get("word_count", 0),
+                )
+                return extracted, ext_err, status_val
             except Exception as exc:
                 error_msg = str(exc)
                 logger.error("Image OCR failed: doc_id=%s error=%s", document_id, error_msg)
@@ -804,14 +1084,31 @@ class IngestionPipeline:
         elif ext in EXTRACTABLE_EXTENSIONS:
             try:
                 extracted = extract_text(abs_path)
-                self.metadata.save_extraction(document_id, extracted, extraction_status="success")
+                status_val, partial_or_err = self._classify_document_extraction(extracted)
+                if status_val == "failed":
+                    self.metadata.save_extraction(
+                        document_id,
+                        extracted,
+                        extraction_status="failed",
+                        error_message=partial_or_err,
+                    )
+                    logger.error("Document extraction failed: doc_id=%s error=%s", document_id, partial_or_err)
+                    return None, partial_or_err, "failed"
+
+                self.metadata.save_extraction(
+                    document_id,
+                    extracted,
+                    extraction_status=status_val,
+                    error_message=partial_or_err,
+                )
                 logger.info(
-                    "Extraction succeeded: doc_id=%s chars=%d words=%d",
+                    "Extraction %s: doc_id=%s chars=%d words=%d",
+                    status_val,
                     document_id,
                     extracted.get("char_count", 0),
                     extracted.get("word_count", 0),
                 )
-                return extracted, None, "success"
+                return extracted, partial_or_err, status_val
             except Exception as exc:
                 error_msg = str(exc)
                 # Persist a failed record so we don't silently retry on every dashboard load

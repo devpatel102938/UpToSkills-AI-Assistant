@@ -258,28 +258,11 @@ IMAGE_EXTENSIONS: Set[str] = {".png", ".jpg", ".jpeg", ".webp"}
 VIDEO_EXTENSIONS: Set[str] = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 DOCUMENT_EXTENSIONS: Set[str] = {".pdf", ".docx", ".txt"}
 
-# SUPPORTED_EXTENSIONS: all file types this module can handle.
-SUPPORTED_EXTENSIONS: Set[str] = {
-    ".pdf", ".docx", ".txt",
-    ".png", ".jpg", ".jpeg", ".webp",
-    ".mp4", ".mov", ".avi", ".mkv", ".webm",
-}
+# EXTRACTABLE_EXTENSIONS holds core document text formats routed for text extraction.
+EXTRACTABLE_EXTENSIONS: Set[str] = set(DOCUMENT_EXTENSIONS)
 
-class _ExtractableExtensions(set):
-    """
-    Subclass of set containing the core document formats {".pdf", ".docx", ".txt"}.
-    Supports backward-compatible equality with SUPPORTED_EXTENSIONS for legacy
-    assertions while restricting pipeline auto-extraction to document text files.
-    """
-    def __eq__(self, other: Any) -> bool:
-        if other is SUPPORTED_EXTENSIONS or other == SUPPORTED_EXTENSIONS:
-            return True
-        return super().__eq__(other)
-
-# EXTRACTABLE_EXTENSIONS is the core document set used by the pipeline and
-# existing tests (images and video extraction require optional OCR/cv2 deps
-# and are routed separately — this keeps backward compatibility).
-EXTRACTABLE_EXTENSIONS: Set[str] = _ExtractableExtensions({".pdf", ".docx", ".txt"})
+# SUPPORTED_EXTENSIONS covers all formats supported by this module (documents, images, video).
+SUPPORTED_EXTENSIONS: Set[str] = DOCUMENT_EXTENSIONS | IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
 
 
 # ---------------------------------------------------------------------------
@@ -399,40 +382,30 @@ def extract_docx(file_path: Union[str, Path]) -> Dict[str, Any]:
     Extract paragraphs and tables from a DOCX file.
 
     Tables are stored as List[List[List[str]]] — a 3-D structure
-    (table_index → row_index → cell_values) so each table is distinct.
+    (table_index -> row_index -> cell_values) so each table is distinct.
 
-    Returns a dict with:
-        file_type, raw_text, char_count, word_count,
-        paragraphs (list of str), tables (list of 2-D list)
+    Raises:
+        ValueError: If the DOCX archive or internal XML is corrupt/unreadable.
     """
     file_path = Path(file_path)
     try:
         document = Document(str(file_path))
-    except Exception as e:
-        logger.warning("Failed to open DOCX file %s: %s", file_path, e)
-        return {
-            "file_type": "docx",
-            "paragraphs": [],
-            "tables": [],
-            "raw_text": "",
-            "char_count": 0,
-            "word_count": 0,
-            "error": str(e),
-        }
+        paragraphs: List[str] = [
+            p.text.strip()
+            for p in document.paragraphs
+            if p.text.strip()
+        ]
 
-    paragraphs: List[str] = [
-        p.text.strip()
-        for p in document.paragraphs
-        if p.text.strip()
-    ]
-
-    # 3-D structure: table → row → cells
-    tables: List[List[List[str]]] = []
-    for table in document.tables:
-        table_grid: List[List[str]] = []
-        for row in table.rows:
-            table_grid.append([cell.text.strip() for cell in row.cells])
-        tables.append(table_grid)
+        # 3-D structure: table -> row -> cells
+        tables: List[List[List[str]]] = []
+        for table in document.tables:
+            table_grid: List[List[str]] = []
+            for row in table.rows:
+                table_grid.append([cell.text.strip() for cell in row.cells])
+            tables.append(table_grid)
+    except Exception as exc:
+        logger.warning("Failed to extract corrupt or unreadable DOCX file %s: %s", file_path, exc)
+        raise ValueError(f"Corrupt or unreadable DOCX file '{file_path.name}': {exc}") from exc
 
     # Build raw text: paragraphs followed by table rows interleaved
     text_parts = list(paragraphs)

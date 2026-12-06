@@ -125,3 +125,64 @@ def test_attach_embeddings_empty_list():
     service = EmbeddingService()
     res = service.attach_embeddings_to_chunks([])
     assert res == []
+
+
+def test_stage2c_def15_prewarm_idempotent_threadsafe_and_device_fallback(monkeypatch):
+    import subprocess
+    import sys
+    from concurrent.futures import ThreadPoolExecutor
+    from backend.ingestion.embeddings import prewarm_embedding_model, resolve_embedding_device
+    from backend.retrieval.embeddings import QueryEmbeddingService, prewarm_query_embeddings
+
+    EmbeddingModelManager.reset()
+    assert EmbeddingModelManager.is_loaded() is False
+
+    # Importing embedding modules in a fresh Python process must NOT eagerly load SentenceTransformer
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import backend.config, backend.ingestion.embeddings as ie, backend.retrieval.embeddings as qe; "
+                "assert not ie.EmbeddingModelManager.is_loaded(); "
+                "assert not qe.QueryEmbeddingService.is_model_cached()"
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert proc.returncode == 0
+
+    # Unsupported CUDA falls back cleanly to CPU without failing
+    monkeypatch.setitem(__import__("sys").modules, "torch", MagicMock(cuda=MagicMock(is_available=lambda: False)))
+    assert resolve_embedding_device("cuda") == "cpu"
+
+    load_calls = {"count": 0}
+    fake_model = MagicMock()
+    fake_model.get_sentence_embedding_dimension.return_value = 384
+    fake_model.encode.return_value = [[1.0] + [0.0] * 383]
+
+    def _fake_st_ctor(*args, **kwargs):
+        load_calls["count"] += 1
+        return fake_model
+
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "sentence_transformers",
+        MagicMock(SentenceTransformer=_fake_st_ctor),
+    )
+
+    # Concurrent cold start initializes model strictly once
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: prewarm_embedding_model(warmup_encode=True), range(4)))
+
+    assert load_calls["count"] == 1
+    assert sum(1 for r in results if r["loaded_now"]) == 1
+    assert sum(1 for r in results if r["already_loaded"]) == 3
+
+    # Shared QueryEmbeddingService prewarm reuses the exact same cached singleton
+    q_info = prewarm_query_embeddings()
+    assert q_info["already_loaded"] is True
+    assert load_calls["count"] == 1
+    assert QueryEmbeddingService.is_model_cached() is True

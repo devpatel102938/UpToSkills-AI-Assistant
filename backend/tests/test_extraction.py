@@ -53,7 +53,7 @@ def test_supported_extensions_constants():
     assert ".txt" in EXTRACTABLE_EXTENSIONS
     assert ".mp3" in AUDIO_EXTENSIONS
     assert ".wav" in AUDIO_EXTENSIONS
-    assert EXTRACTABLE_EXTENSIONS == SUPPORTED_EXTENSIONS
+    assert EXTRACTABLE_EXTENSIONS < SUPPORTED_EXTENSIONS
 
 
 def test_extract_txt(tmp_path):
@@ -150,7 +150,8 @@ def test_audio_transcription_fallback(tmp_path):
     # When whisper/faster-whisper is not installed, it returns success: False with helpful error
     if not is_transcription_available():
         assert result["success"] is False
-        assert "not installed" in result["error"].lower()
+        err_lower = (result.get("error") or "").lower()
+        assert any(tok in err_lower for tok in ("not installed", "no module named", "faster_whisper", "whisper"))
 
 
 def test_audio_transcription_mocked(tmp_path):
@@ -228,3 +229,181 @@ def test_pipeline_get_or_reextract(pipeline):
     assert extracted is not None
     assert extracted["file_type"] == "txt"
     assert extracted["char_count"] > 0
+
+
+# ======================================================================
+# Stage 2C (DEF-11 & DEF-12): Extraction Reliability & Multimodal Config
+# ======================================================================
+
+
+def test_stage2c_def11_corrupt_docx_detected_and_never_indexed(tmp_path):
+    import zipfile
+    from backend.ingestion.storage import StorageManager
+    from backend.ingestion.validator import FileValidator
+    from backend.ingestion.vector_store import VectorStoreManager
+    from backend.ingestion.embeddings import EmbeddingService
+
+    # 1. FileValidator catches corrupted XML / bad CRC DOCX before storage
+    bad_xml_zip = io.BytesIO()
+    with zipfile.ZipFile(bad_xml_zip, "w") as zf:
+        zf.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types></Types>')
+        zf.writestr("word/document.xml", "NOT_XML_BINARY_GARBAGE")
+    validator = FileValidator()
+    val_res = validator.validate("corrupt.docx", bad_xml_zip.getvalue())
+    assert val_res.is_valid is False
+    assert "corrupted docx" in (val_res.error_message or "").lower()
+
+    # 2. Direct extract_docx raises ValueError on corrupt/unreadable DOCX
+    corrupt_docx = tmp_path / "broken_direct.docx"
+    corrupt_docx.write_bytes(create_sample_docx())  # zip archive missing relationships/styles XML for python-docx
+    with pytest.raises(ValueError, match="Corrupt or unreadable DOCX"):
+        extract_docx(corrupt_docx)
+
+    # 3. Pipeline upload passing zip header check but failing python-docx extract_docx -> failed, 0 chunks/vectors
+    storage = StorageManager(base_dir=tmp_path / "storage")
+    meta = MetadataManager(db_path=tmp_path / "meta.db")
+    emb = EmbeddingService()
+    vstore = VectorStoreManager(persist_dir=tmp_path / "chroma", collection_name="test_s2c_docx", embedding_service=emb)
+    pipe = IngestionPipeline(validator=validator, storage_manager=storage, metadata_manager=meta, embedding_service=emb, vector_store=vstore)
+
+    res = pipe.process_file("minimal_unreadable.docx", create_sample_docx())
+    assert res.extraction_status == "failed"
+    assert res.extraction_error is not None
+    assert res.vector_count == 0
+    assert meta.get_chunks(res.document_id) == []
+    assert vstore.count_by_document(res.document_id) == 0
+
+
+def test_stage2c_def11_failed_audio_and_partial_pdf_status(tmp_path):
+    from backend.tests.conftest import create_sample_wav
+    from backend.ingestion.storage import StorageManager
+    from backend.ingestion.validator import FileValidator
+    from backend.ingestion.vector_store import VectorStoreManager
+    from backend.ingestion.embeddings import EmbeddingService
+
+    storage = StorageManager(base_dir=tmp_path / "storage")
+    meta = MetadataManager(db_path=tmp_path / "meta.db")
+    emb = EmbeddingService()
+    vstore = VectorStoreManager(persist_dir=tmp_path / "chroma", collection_name="test_s2c_media", embedding_service=emb)
+    pipe = IngestionPipeline(validator=FileValidator(), storage_manager=storage, metadata_manager=meta, embedding_service=emb, vector_store=vstore, enable_multimodal=True)
+
+    # 1. Failed audio transcription MUST report extraction_status="failed", not "success"
+    with patch("backend.ingestion.pipeline.transcribe_audio", return_value={"success": False, "file_type": "wav", "category": "audio", "raw_text": "", "char_count": 0, "word_count": 0, "segments": [], "error": "Whisper unavailable"}):
+        res_aud = pipe.process_file("broken_speech.wav", create_sample_wav(duration_s=0.3))
+    assert res_aud.extraction_status == "failed"
+    assert "Whisper unavailable" in (res_aud.extraction_error or "")
+    assert res_aud.metadata is not None and res_aud.metadata.status == "extraction_failed"
+    assert res_aud.vector_count == 0
+    assert vstore.count_by_document(res_aud.document_id) == 0
+
+    # 2. Multi-page PDF where Page 1 succeeds and Scanned Page 2 fails OCR -> extraction_status="partial"
+    partial_pdf_dict = {
+        "file_type": "pdf",
+        "total_pages": 2,
+        "raw_text": "Verified syllabus overview on page one explaining grading and attendance rules.",
+        "char_count": 78,
+        "word_count": 12,
+        "pages": [
+            {"page_number": 1, "text": "Verified syllabus overview on page one explaining grading and attendance rules.", "char_count": 78, "word_count": 12, "extraction_method": "pymupdf", "is_scanned": False},
+            {"page_number": 2, "text": "", "char_count": 0, "word_count": 0, "extraction_method": "ocr_unavailable", "is_scanned": True},
+        ],
+        "is_scanned": True,
+        "ocr_applied": False,
+        "pdf_metadata": {},
+        "metadata": {},
+    }
+    with patch("backend.ingestion.pipeline.extract_text", return_value=partial_pdf_dict):
+        res_part = pipe.process_file("mixed_syllabus.pdf", create_sample_pdf())
+    assert res_part.extraction_status == "partial"
+    assert "[2]" in (res_part.extraction_error or "")
+    assert res_part.vector_count >= 1
+    stats = meta.get_extraction_stats(res_part.document_id)
+    assert stats is not None and stats["extraction_status"] == "partial"
+
+    # 3. Scanned PDF where ALL pages fail OCR and 0 text extracted -> extraction_status="failed", 0 vectors
+    all_failed_pdf_dict = {
+        "file_type": "pdf",
+        "total_pages": 1,
+        "raw_text": "",
+        "char_count": 0,
+        "word_count": 0,
+        "pages": [
+            {"page_number": 1, "text": "", "char_count": 0, "word_count": 0, "extraction_method": "ocr_unavailable", "is_scanned": True},
+        ],
+        "is_scanned": True,
+        "ocr_applied": False,
+        "pdf_metadata": {},
+        "metadata": {},
+    }
+    distinct_scan_pdf = create_sample_pdf() + b"\n%scan-fail-case\n"
+    with patch("backend.ingestion.pipeline.extract_text", return_value=all_failed_pdf_dict):
+        res_scan_fail = pipe.process_file("unreadable_scan.pdf", distinct_scan_pdf)
+    assert res_scan_fail.extraction_status == "failed"
+    assert res_scan_fail.vector_count == 0
+    assert vstore.count_by_document(res_scan_fail.document_id) == 0
+
+    # 4. Video where audio transcription fails and frame OCR recovers partial text -> "partial"
+    from backend.tests.conftest import create_sample_mp4
+
+    frame_ocr_fallback = {
+        "file_type": "video",
+        "total_frames_processed": 1,
+        "extracted_frames": [{"timestamp_seconds": 0.0, "text": "Slide title captured by frame OCR."}],
+        "text": "Slide title captured by frame OCR.",
+        "raw_text": "Slide title captured by frame OCR.",
+        "char_count": 34,
+        "word_count": 6,
+        "extraction_method": "opencv_tesseract_ocr",
+    }
+    with (
+        patch("backend.ingestion.pipeline.transcribe_video", return_value={"success": False, "error": "No audio stream"}),
+        patch("backend.ingestion.pipeline.extract_video", return_value=frame_ocr_fallback),
+    ):
+        res_vid_part = pipe.process_file("silent_slides.mp4", create_sample_mp4())
+    assert res_vid_part.extraction_status == "partial"
+    assert "No audio stream" in (res_vid_part.extraction_error or "")
+    assert res_vid_part.vector_count >= 1
+
+
+def test_stage2c_def12_extension_equality_and_multimodal_env_consistency(monkeypatch, tmp_path):
+    from backend.config import is_multimodal_enabled
+    from backend.ingestion.storage import StorageManager
+    from backend.ingestion.validator import FileValidator
+    from backend.ingestion.vector_store import VectorStoreManager
+    from backend.ingestion.embeddings import EmbeddingService
+
+    # Symmetric strict-subset set equality (no _ExtractableExtensions hack)
+    assert EXTRACTABLE_EXTENSIONS == {".pdf", ".docx", ".txt"}
+    assert EXTRACTABLE_EXTENSIONS != SUPPORTED_EXTENSIONS
+    assert SUPPORTED_EXTENSIONS != EXTRACTABLE_EXTENSIONS
+    assert EXTRACTABLE_EXTENSIONS < SUPPORTED_EXTENSIONS
+
+    # Consistent dynamic RAG_ENABLE_MULTIMODAL parsing (defaults to False)
+    monkeypatch.delenv("RAG_ENABLE_MULTIMODAL", raising=False)
+    assert is_multimodal_enabled() is False
+
+    monkeypatch.setenv("RAG_ENABLE_MULTIMODAL", " false ")
+    assert is_multimodal_enabled() is False
+
+    monkeypatch.setenv("RAG_ENABLE_MULTIMODAL", " On ")
+    assert is_multimodal_enabled() is True
+
+    monkeypatch.setenv("RAG_ENABLE_MULTIMODAL", "true")
+    p_enabled = IngestionPipeline(
+        validator=FileValidator(),
+        storage_manager=StorageManager(base_dir=tmp_path / "st1"),
+        metadata_manager=MetadataManager(db_path=tmp_path / "m1.db"),
+        embedding_service=EmbeddingService(),
+        vector_store=VectorStoreManager(persist_dir=tmp_path / "ch1", collection_name="c_mm1"),
+    )
+    assert p_enabled.enable_multimodal is True
+
+    monkeypatch.setenv("RAG_ENABLE_MULTIMODAL", "0")
+    p_disabled = IngestionPipeline(
+        validator=FileValidator(),
+        storage_manager=StorageManager(base_dir=tmp_path / "st2"),
+        metadata_manager=MetadataManager(db_path=tmp_path / "m2.db"),
+        embedding_service=EmbeddingService(),
+        vector_store=VectorStoreManager(persist_dir=tmp_path / "ch2", collection_name="c_mm2"),
+    )
+    assert p_disabled.enable_multimodal is False

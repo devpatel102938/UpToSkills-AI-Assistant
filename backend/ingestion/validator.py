@@ -138,12 +138,19 @@ class FileValidator:
                 if not zipfile.is_zipfile(io.BytesIO(content)):
                     return False, None, "Corrupted or invalid DOCX: file is not a valid zip archive."
                 with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                    bad_member = zf.testzip()
+                    if bad_member is not None:
+                        return False, None, f"Corrupted DOCX: archive CRC failure in '{bad_member}'."
                     names = zf.namelist()
                     # A valid docx contains [Content_Types].xml and word/document.xml (or word/ directory)
                     has_content_types = "[Content_Types].xml" in names
                     has_word = any(name.startswith("word/") for name in names)
                     if not (has_content_types and has_word):
                         return False, None, "Corrupted DOCX: archive missing Word document structures."
+                    if "word/document.xml" in names:
+                        doc_bytes = zf.read("word/document.xml")
+                        if not doc_bytes.strip().startswith(b"<"):
+                            return False, None, "Corrupted DOCX: unreadable 'word/document.xml' XML payload."
                 return True, expected_mime, None
 
             elif ext == ".txt":
