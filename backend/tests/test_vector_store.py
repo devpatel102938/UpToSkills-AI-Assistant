@@ -245,3 +245,64 @@ def test_similarity_search_and_query_by_text(vector_store, embedding_service):
     assert top_hit["score"] > 0.0
     # Top hit score should exceed second hit score
     assert top_hit["score"] > results[1]["score"]
+
+
+def test_stage2c_def10_def11_empty_chunk_filter_and_orphan_audit_read_only(tmp_path):
+    from backend.ingestion.embeddings import EmbeddingService
+    from backend.ingestion.metadata import MetadataManager
+    from backend.ingestion.models import DocumentMetadata
+    from backend.ingestion.storage import StorageManager
+    from backend.ingestion.vector_store import VectorStoreManager
+    from backend.scripts.audit_orphan_vectors import classify_collection_vectors
+
+    storage_dir = tmp_path / "storage"
+    chroma_dir = tmp_path / "chroma"
+    db_path = tmp_path / "meta.db"
+    storage = StorageManager(base_dir=storage_dir)
+    meta = MetadataManager(db_path=db_path)
+    emb = EmbeddingService()
+    vstore = VectorStoreManager(persist_dir=chroma_dir, collection_name="test_s2c_audit", embedding_service=emb)
+
+    # Empty/whitespace chunks must not enter ChromaDB
+    added_empty = vstore.add_chunks("doc_blank", [{"chunk_id": "blank_0", "text": "   \n\t  "}])
+    assert added_empty == 0
+    assert vstore.count_vectors() == 0
+
+    # Seed one DB-backed legacy unowned doc (file exists) and one orphaned vector (no DB row)
+    _, rel_p = storage.save_file("doc_real", "real.txt", "documents", b"Real uploaded policy note.")
+    meta.save(
+        DocumentMetadata(
+            document_id="doc_real",
+            original_filename="real.txt",
+            safe_filename="real.txt",
+            category="documents",
+            file_type=".txt",
+            mime_type="text/plain",
+            file_size_bytes=26,
+            sha256_hash="a" * 64,
+            storage_path=rel_p,
+            upload_timestamp="2026-12-04T10:00:00Z",
+            status="indexed",
+            owner_user_id=None,
+        )
+    )
+    meta.save_chunks("doc_real", [{"chunk_id": "doc_real_chunk_0", "document_id": "doc_real", "chunk_index": 0, "text": "Real uploaded policy note."}])
+    vstore.add_chunks("doc_real", [{"chunk_id": "doc_real_chunk_0", "text": "Real uploaded policy note."}])
+    vstore.add_chunks("doc_orphan_1", [{"chunk_id": "doc_orphan_1_chunk_0", "text": "Stale test vector without SQLite row."}])
+
+    before_count = vstore.count_vectors()
+    assert before_count == 2
+
+    report = classify_collection_vectors(
+        chroma_dir=chroma_dir,
+        collection_name="test_s2c_audit",
+        db_path=db_path,
+        storage_dir=storage_dir,
+    )
+    assert report["dry_run"] is True
+    assert report["destructive_actions_performed"] is False
+    assert report["total_vectors"] == 2
+    assert report["counts"]["linked_legacy_unowned"] == 1
+    assert report["counts"]["orphaned_no_metadata"] == 1
+    assert report["orphan_document_ids"] == ["doc_orphan_1"]
+    assert vstore.count_vectors() == before_count

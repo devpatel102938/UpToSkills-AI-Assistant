@@ -16,6 +16,7 @@ from chromadb.config import Settings
 
 from backend.config import CHROMA_COLLECTION_NAME, CHROMA_PERSIST_DIR
 from backend.ingestion.embeddings import EmbeddingService
+from backend.retrieval.auth import AuthorizationError, TrustedAuthContext, validate_trusted_auth
 
 logger = logging.getLogger("rag.vector_store")
 
@@ -113,19 +114,15 @@ class VectorStoreManager:
         document_id: Union[str, List[Dict[str, Any]]],
         chunks: Optional[List[Dict[str, Any]]] = None,
         embeddings: Optional[List[List[float]]] = None,
+        owner_user_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+        visibility: str = "private",
+        source_type: str = "uploaded_document",
     ) -> int:
         """
         Inserts new chunk records and embeddings for a document.
         Supports both add_chunks(doc_id, chunks) and add_chunks(chunks).
-
-        Args:
-            document_id: ID of the parent document, or list of chunk dicts.
-            chunks: List of processed chunk dictionaries.
-            embeddings: Optional precomputed list of vectors. If None,
-                        the embedding service calculates them.
-
-        Returns:
-            int: Number of chunks added.
+        Preserves ownership & provenance fields when supplied.
         """
         if isinstance(document_id, list):
             target_chunks = document_id
@@ -137,15 +134,28 @@ class VectorStoreManager:
         if not target_chunks:
             return 0
 
-        # Generate vectors if not supplied
-        if embeddings is None or len(embeddings) != len(target_chunks):
-            embeddings = self.embedding_service.embed_chunks(target_chunks)
+        # Filter out empty/whitespace chunks before embedding/indexing
+        valid_pairs = []
+        for idx, chunk in enumerate(target_chunks):
+            txt = chunk.get("text", "")
+            if isinstance(txt, str) and txt.strip():
+                emb = embeddings[idx] if (embeddings is not None and len(embeddings) == len(target_chunks)) else None
+                valid_pairs.append((chunk, emb))
+
+        if not valid_pairs:
+            return 0
+
+        filtered_chunks = [c for c, _ in valid_pairs]
+        if all(e is not None for _, e in valid_pairs):
+            final_embeddings: List[List[float]] = [e for _, e in valid_pairs if e is not None]
+        else:
+            final_embeddings = self.embedding_service.embed_chunks(filtered_chunks)
 
         ids: List[str] = []
         documents: List[str] = []
         metadatas: List[Dict[str, Union[str, int, float, bool]]] = []
 
-        for index, chunk in enumerate(target_chunks):
+        for index, chunk in enumerate(filtered_chunks):
             chunk_text = chunk.get("text", "")
             chunk_idx = chunk.get("chunk_index", index)
             chunk_doc_id = chunk.get("document_id") or target_doc_id
@@ -155,13 +165,21 @@ class VectorStoreManager:
                 "document_id": chunk_doc_id,
                 "chunk_id": chunk_id,
                 "chunk_index": chunk_idx,
-                "total_chunks": chunk.get("total_chunks", len(target_chunks)),
+                "total_chunks": chunk.get("total_chunks", len(filtered_chunks)),
                 "filename": chunk.get("filename", ""),
                 "file_type": chunk.get("file_type", ""),
                 "category": chunk.get("category", "documents"),
                 "page_number": chunk.get("page_number") or 0,
                 "estimated_tokens": chunk.get("estimated_tokens", 0),
+                "source_type": chunk.get("source_type") or source_type,
+                "visibility": chunk.get("visibility") or visibility,
             }
+            eff_owner = chunk.get("owner_user_id") if chunk.get("owner_user_id") is not None else owner_user_id
+            eff_session = chunk.get("session_id") if chunk.get("session_id") is not None else session_id
+            if eff_owner is not None:
+                raw_meta["owner_user_id"] = eff_owner
+            if eff_session:
+                raw_meta["session_id"] = eff_session
             # Preserve extra metadata from chunk dict
             for extra_k, extra_v in chunk.items():
                 if extra_k not in raw_meta and extra_k not in ("text", "embedding"):
@@ -174,7 +192,7 @@ class VectorStoreManager:
         self.collection.upsert(
             ids=ids,
             documents=documents,
-            embeddings=embeddings,
+            embeddings=final_embeddings,
             metadatas=metadatas,
         )
 
@@ -215,6 +233,10 @@ class VectorStoreManager:
         document_id: str,
         chunks: List[Dict[str, Any]],
         embeddings: Optional[List[List[float]]] = None,
+        owner_user_id: Optional[str] = None,
+        session_id: Optional[str] = None,
+        visibility: str = "private",
+        source_type: str = "uploaded_document",
     ) -> int:
         """
         Updates a document's vector representation atomically:
@@ -225,7 +247,15 @@ class VectorStoreManager:
             int: Number of new chunks added.
         """
         self.delete_document(document_id)
-        return self.add_chunks(document_id, chunks, embeddings)
+        return self.add_chunks(
+            document_id,
+            chunks,
+            embeddings,
+            owner_user_id=owner_user_id,
+            session_id=session_id,
+            visibility=visibility,
+            source_type=source_type,
+        )
 
     def get_document_chunks(self, document_id: str) -> List[Dict[str, Any]]:
         """
@@ -331,14 +361,30 @@ class VectorStoreManager:
         top_k: int = 5,
         where: Optional[Dict[str, Any]] = None,
         query: Optional[str] = None,
+        *,
+        auth_context: Optional[TrustedAuthContext] = None,
+        require_owner_filter: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         Convenience method: encodes the query string using the embedding service
-        and executes similarity search.
+        and executes similarity search, optionally enforcing owner-scoped Chroma filters.
         """
+        eff_where = where
+        if auth_context is not None or require_owner_filter:
+            auth = validate_trusted_auth(auth_context)
+            owner_clause: Dict[str, Any] = {
+                "$and": [
+                    {"owner_user_id": {"$eq": auth.user_id}},
+                    {"source_type": {"$eq": "uploaded_document"}},
+                ]
+            }
+            if eff_where:
+                eff_where = {"$and": [owner_clause, eff_where]}
+            else:
+                eff_where = owner_clause
         effective_query = query_text or query or ""
         query_vector = self.embedding_service.embed_text(effective_query)
-        return self.similarity_search(query_vector, top_k=top_k, where=where)
+        return self.similarity_search(query_vector, top_k=top_k, where=eff_where)
 
     def reset_collection(self) -> None:
         """Completely purges the ChromaDB collection. Intended for testing."""

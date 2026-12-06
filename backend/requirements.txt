@@ -26,3 +26,7 @@ pytest>=7.0.0
 # Vector Database & Embeddings (Phase 4)
 chromadb>=0.4.22
 sentence-transformers>=2.2.2
+
+# Phase 9: Multi-Provider LLM Routing & Adapters
+httpx>=0.28.0
+google-genai>=1.0.0

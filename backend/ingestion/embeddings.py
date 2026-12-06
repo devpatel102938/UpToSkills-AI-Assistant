@@ -8,6 +8,8 @@ and full compatibility with the downstream query-processing team's vector retrie
 """
 
 import logging
+import threading
+import time
 from typing import Any, Dict, List, Optional, Union
 
 from backend.config import (
@@ -20,34 +22,63 @@ from backend.config import (
 logger = logging.getLogger("rag.embeddings")
 
 
+def resolve_embedding_device(device: Optional[str] = None) -> str:
+    """
+    Resolves the embedding execution device safely, defaulting to CPU and avoiding
+    unintended GPU allocation or failures when CUDA is unavailable.
+    """
+    requested = (device or EMBEDDING_DEVICE or "cpu").strip().lower()
+    if not requested or requested == "cpu":
+        return "cpu"
+    if requested.startswith("cuda") or requested == "auto":
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                return "cuda" if requested == "auto" else requested
+        except Exception as exc:
+            logger.debug("CUDA check failed (%s); falling back to CPU.", exc)
+        if requested != "cpu":
+            logger.warning(
+                "Requested embedding device '%s' is unavailable; falling back to CPU.",
+                requested,
+            )
+        return "cpu"
+    return requested
+
+
 class EmbeddingModelManager:
     """
-    Lazy-loading singleton cache for local sentence-transformer models.
-    Avoids expensive model reloads on every ingestion or embedding request.
+    Thread-safe lazy-loading singleton cache for local sentence-transformer models.
+    Avoids expensive model reloads on concurrent or repeated embedding requests.
     """
 
     _instance: Optional["EmbeddingModelManager"] = None
     _models: Dict[str, Any] = {}
+    _lock: threading.RLock = threading.RLock()
 
     @classmethod
     def get_instance(cls) -> "EmbeddingModelManager":
-        if cls._instance is None:
-            cls._instance = EmbeddingModelManager()
-        return cls._instance
+        with cls._lock:
+            if cls._instance is None:
+                cls._instance = EmbeddingModelManager()
+            return cls._instance
 
     @classmethod
     def reset(cls) -> None:
         """Clears cached model instances (useful in unit testing)."""
-        cls._models.clear()
-        cls._instance = None
+        with cls._lock:
+            cls._models.clear()
+            cls._instance = None
 
     @classmethod
     def is_loaded(cls, model_name: Optional[str] = None, device: Optional[str] = None) -> bool:
         """Checks if a model is currently loaded in memory."""
         target_name = model_name or EMBEDDING_MODEL_NAME
-        target_device = device or EMBEDDING_DEVICE
+        target_device = resolve_embedding_device(device)
         cache_key = f"{target_name}_{target_device}"
-        return cache_key in cls._models
+        with cls._lock:
+            return cache_key in cls._models
 
     @classmethod
     def get_dimension(cls, model_name: Optional[str] = None, device: Optional[str] = None) -> int:
@@ -66,40 +97,97 @@ class EmbeddingModelManager:
         device: Optional[str] = None,
     ) -> Any:
         """
-        Retrieves or loads a sentence-transformers SentenceTransformer instance.
-        Callable as both classmethod and instance method.
+        Retrieves or loads a sentence-transformers SentenceTransformer instance safely
+        under lock so cold start executes at most once per `(model_name, device)`.
         """
         target_name = model_name or EMBEDDING_MODEL_NAME
-        target_device = device or EMBEDDING_DEVICE
+        target_device = resolve_embedding_device(device)
         cache_key = f"{target_name}_{target_device}"
 
-        if cache_key not in cls._models:
-            logger.info(
-                "Loading embedding model '%s' on device '%s'...",
-                target_name,
-                target_device,
-            )
-            try:
-                from sentence_transformers import SentenceTransformer
-
-                model = SentenceTransformer(target_name, device=target_device)
-                cls._models[cache_key] = model
-                get_dim = getattr(
-                    model, "get_embedding_dimension", getattr(model, "get_sentence_embedding_dimension", None)
-                )
-                dim = get_dim() if callable(get_dim) else 384
+        with cls._lock:
+            if cache_key not in cls._models:
                 logger.info(
-                    "Embedding model '%s' loaded successfully (dimension=%d).",
+                    "Loading embedding model '%s' on device '%s'...",
                     target_name,
-                    dim or 384,
+                    target_device,
                 )
-            except Exception as exc:
-                logger.error("Failed to load embedding model '%s': %s", target_name, exc)
-                raise RuntimeError(
-                    f"Could not load local embedding model '{target_name}': {exc}"
-                ) from exc
+                try:
+                    from sentence_transformers import SentenceTransformer
 
-        return cls._models[cache_key]
+                    model = SentenceTransformer(target_name, device=target_device)
+                    cls._models[cache_key] = model
+                    get_dim = getattr(
+                        model, "get_embedding_dimension", getattr(model, "get_sentence_embedding_dimension", None)
+                    )
+                    dim = get_dim() if callable(get_dim) else 384
+                    logger.info(
+                        "Embedding model '%s' loaded successfully (dimension=%d).",
+                        target_name,
+                        dim or 384,
+                    )
+                except Exception as exc:
+                    logger.error("Failed to load embedding model '%s': %s", target_name, exc)
+                    raise RuntimeError(
+                        f"Could not load local embedding model '{target_name}': {exc}"
+                    ) from exc
+
+            return cls._models[cache_key]
+
+    @classmethod
+    def prewarm(
+        cls,
+        model_name: Optional[str] = None,
+        device: Optional[str] = None,
+        *,
+        normalize_embeddings: Optional[bool] = None,
+        warmup_encode: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Performs a controlled, idempotent one-time prewarm of the local embedding model.
+        Never executes on module import; safe to call multiple times without reloading.
+        """
+        target_name = model_name or EMBEDDING_MODEL_NAME
+        target_device = resolve_embedding_device(device)
+        norm = EMBEDDING_NORMALIZE if normalize_embeddings is None else bool(normalize_embeddings)
+        t0 = time.perf_counter()
+        with cls._lock:
+            already_loaded = cls.is_loaded(model_name=target_name, device=target_device)
+            model = cls.get_model(model_name=target_name, device=target_device)
+            if warmup_encode and not already_loaded:
+                try:
+                    model.encode(
+                        ["warmup"],
+                        batch_size=1,
+                        show_progress_bar=False,
+                        normalize_embeddings=norm,
+                        convert_to_numpy=True,
+                    )
+                except Exception as exc:
+                    logger.debug("Optional warmup encode skipped due to: %s", exc)
+            dim = cls.get_dimension(model_name=target_name, device=target_device)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return {
+            "model_name": target_name,
+            "device": target_device,
+            "dimension": dim,
+            "already_loaded": already_loaded,
+            "loaded_now": not already_loaded,
+            "warmup_latency_ms": elapsed_ms,
+        }
+
+
+def prewarm_embedding_model(
+    model_name: Optional[str] = None,
+    device: Optional[str] = None,
+    *,
+    warmup_encode: bool = True,
+) -> Dict[str, Any]:
+    """Convenience entry point to prewarm the shared SentenceTransformer singleton once."""
+    return EmbeddingModelManager.prewarm(
+        model_name=model_name,
+        device=device,
+        warmup_encode=warmup_encode,
+    )
 
 
 class EmbeddingService:
@@ -117,7 +205,7 @@ class EmbeddingService:
         normalize: Optional[bool] = None,
     ):
         self.model_name = model_name or EMBEDDING_MODEL_NAME
-        self.device = device or EMBEDDING_DEVICE
+        self.device = resolve_embedding_device(device)
         self.batch_size = batch_size or EMBEDDING_BATCH_SIZE
         norm_val = normalize_embeddings if normalize_embeddings is not None else normalize
         self.normalize_embeddings = (

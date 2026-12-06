@@ -53,10 +53,50 @@ class QueryUnderstandingEngine:
             for r in domain_res.reasons
         )
 
+        # Resolve shorthand or unambiguous domain+module queries cleanly without
+        # arbitrary query-length cliffs when product domain and canonical module are clear.
+        clear_domain_module = (
+            preprocessed.is_valid
+            and domain_res.is_in_domain
+            and domain_res.domain is not None
+            and domain_res.module is not None
+            and not domain_res.needs_clarification
+            and not explicit_ood
+        )
+        if (
+            clear_domain_module
+            and intent_res.intent == "unknown"
+            and (
+                len(preprocessed.tokens) <= 7
+                or (
+                    domain_res.domain_confidence >= self.config.domain_confidence_threshold
+                    and domain_res.module_confidence >= 0.72
+                )
+            )
+        ):
+            intent_res = intent_res.__class__(
+                intent="information",
+                confidence=max(intent_res.confidence, 0.72),
+                reasons=list(intent_res.reasons)
+                + ["topic/module lookup resolved from unambiguous domain and module"],
+                scores={
+                    **dict(intent_res.scores),
+                    "information": max(float(intent_res.scores.get("information", 0.0)), 0.72),
+                },
+            )
+            overall_conf = compute_overall_confidence(intent_res, domain_res)
+
+        unscoped_with_clear_intent = (
+            domain_res.relation_kind == "unscoped_platform_query"
+            and intent_res.intent != "unknown"
+            and not explicit_ood
+        )
+
         # Low-confidence or unknown intent guard on unclear / incomplete queries
         if (
             preprocessed.is_valid
             and not needs_clarification
+            and not unscoped_with_clear_intent
             and (
                 (domain_res.is_in_domain and (
                     intent_res.intent == "unknown"
@@ -105,6 +145,7 @@ class QueryUnderstandingEngine:
                 "scoring_type": "heuristic_routing_score",
                 "was_truncated": preprocessed.was_truncated,
                 "relation_kind": domain_res.relation_kind,
+                "candidate_record_groups": domain_res.candidate_record_groups,
                 "domain_scores": domain_res.scores,
                 "domain_reasons": domain_res.reasons,
                 "intent_scores": intent_res.scores,

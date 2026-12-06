@@ -799,3 +799,221 @@ def test_structured_output_contract_and_json_serializability():
     # Must serialize cleanly to JSON without custom encoders
     serialized = json.dumps(payload)
     assert "internops" in serialized
+
+
+# ======================================================================
+# 9. Stage 2B (DEF-03): Attendance & shorthand natural-language handling
+# ======================================================================
+
+
+@pytest.mark.parametrize(
+    "query,expected_intents",
+    [
+        ("How can I check my attendance?", {"procedural", "navigation"}),
+        ("Where is my attendance?", {"navigation"}),
+        ("Show my attendance details.", {"navigation", "information"}),
+        ("Attendance in InternOps?", {"information", "navigation"}),
+        ("My attendance.", {"information", "navigation"}),
+    ],
+)
+def test_stage2b_def03_attendance_lookup_and_shorthand(engine, query, expected_intents):
+    res = engine.analyze(query)
+    assert res.is_in_domain is True
+    assert res.domain == "internops"
+    assert res.product_name == "InternOps Portal"
+    assert res.module == "attendance"
+    assert res.intent in expected_intents
+    assert res.needs_clarification is False
+    assert "INTERNOPS-ATTENDANCE-001" in res.candidate_record_ids
+    assert res.matched_record_route_only is True
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "How many days have I attended?",
+        "What is my attendance percentage?",
+        "My attendance count",
+    ],
+)
+def test_stage2b_def03_personal_attendance_data_vs_navigation(engine, query):
+    res = engine.analyze(query)
+    assert res.is_in_domain is True
+    assert res.domain == "internops"
+    assert res.module == "attendance"
+    assert res.needs_clarification is True
+    assert res.matched_record_route_only is True
+    assert "INTERNOPS-ATTENDANCE-001" in res.candidate_record_ids
+    assert res.signals.get("relation_kind") == "personal_data_request"
+    assert "personal attendance" in (res.clarification_reason or "").lower()
+
+
+# ======================================================================
+# 10. Stage 4B Phase 7 Remediation: multi-clause intents, plurals & scoping
+# ======================================================================
+
+
+@pytest.mark.parametrize(
+    "query, expected_domain, expected_module, expected_intent, expected_records",
+    [
+        # BMK-DF-02: long pre-verb subject phrase + "apply" verb
+        (
+            "What monthly cash prizes, weekly rewards, and eligibility rules apply to the Elite Pro Leaderboard?",
+            "student_app",
+            "leagues",
+            "information",
+            ["UPT-LEAGUES-003"],
+        ),
+        # BMK-DF-04: "appear" factual verb
+        (
+            "What summary cards and subtabs appear on Personal My Ratings in InternOps?",
+            "internops",
+            "ratings",
+            "information",
+            ["INTERNOPS-RATINGS-001"],
+        ),
+        # BMK-MS-03: plural catalog match ("AI Mock Interviews")
+        (
+            "What setup options and four-step flow are documented for UpToSkills AI Mock Interviews?",
+            "student_app",
+            "ai_practice_hub",
+            "information",
+            ["UPT-AI-INTERVIEW-001", "UPT-AI-INTERVIEW-002"],
+        ),
+        # BMK-MS-04: third-person procedural role ("how can an intern...") + ", and what does..."
+        (
+            "How can an intern view and revoke signed-in devices in InternOps, and what does revoking all sessions do?",
+            "internops",
+            "sessions",
+            "procedural",
+            ["INTERNOPS-SESSIONS-001"],
+        ),
+        # BMK-UN-02: long noun phrase + "must" verb reaches retrieval instead of Phase 7 block
+        (
+            "What exact documents and verification forms must I submit inside Student Dashboard Onboarding before Day 1?",
+            "student_app",
+            "onboarding",
+            "information",
+            ["UPT-STUDENT-ONBOARDING-001"],
+        ),
+    ],
+)
+def test_stage4b_phase7_multi_clause_verbs_plurals_and_long_queries(
+    engine,
+    query,
+    expected_domain,
+    expected_module,
+    expected_intent,
+    expected_records,
+):
+    res = engine.analyze(query)
+    assert res.is_in_domain is True
+    assert res.domain == expected_domain
+    assert res.module == expected_module
+    assert res.intent == expected_intent
+    assert res.needs_clarification is False
+    assert res.candidate_record_ids == expected_records
+    assert res.confidence >= engine.config.overall_confidence_threshold
+
+
+def test_stage4b_phase7_plural_variants_and_unambiguous_long_lookup(engine):
+    # Plural forms of assessments & subscription aliases resolve cleanly
+    assess = engine.analyze("Where can I find AI assessments in Student Dashboard?")
+    assert assess.domain == "student_app"
+    assert assess.module == "ai_practice_hub"
+    assert assess.candidate_record_ids == ["UPT-AI-ASSESSMENT-001"]
+    assert assess.needs_clarification is False
+
+    # Long (>7 token) lookup without wh-question syntax still avoids false clarification
+    # when domain & catalog module are unambiguously resolved.
+    long_lookup = engine.analyze(
+        "List the complete Elite Pro leaderboard prizes and weekly reward tiers for active members."
+    )
+    assert long_lookup.is_in_domain is True
+    assert long_lookup.domain == "student_app"
+    assert long_lookup.module == "leagues"
+    assert long_lookup.needs_clarification is False
+    assert long_lookup.candidate_record_ids == ["UPT-LEAGUES-003"]
+
+
+def test_stage4b_phase7_generic_platform_vocab_unscoped_vs_genuine_ambiguity(engine):
+    # BMK-UN-03: generic "intern" with zero product/module signals & clear factual question
+    # must NOT establish a resolved domain and must proceed to Phase 8/9 evidence evaluation.
+    unscoped = engine.analyze(
+        "What is the exact monthly stipend paid to a Backend Development Intern and on what day of the month is payroll processed?"
+    )
+    assert unscoped.is_in_domain is True
+    assert unscoped.domain is None
+    assert unscoped.module is None
+    assert unscoped.domain_confidence == 0.0
+    assert unscoped.intent == "information"
+    assert unscoped.needs_clarification is False
+    assert unscoped.candidate_domains == []
+    assert unscoped.candidate_record_ids == []
+    assert unscoped.signals.get("relation_kind") == "unscoped_platform_query"
+
+    # Genuine ambiguity (BMK-AMB-01..04 and underspecified fragments) MUST remain clarification_required.
+    for amb_q in (
+        "Where can I view Skill Leagues?",
+        "Where do I check notifications?",
+        "How do I apply?",
+        "How many days have I been present and what is my attendance percentage?",
+        "Help me with UpToSkills",
+        "InternOps",
+    ):
+        amb_res = engine.analyze(amb_q)
+        assert amb_res.needs_clarification is True, f"Expected clarification for: {amb_q}"
+
+
+# ======================================================================
+# 11. Stage 4B Retrieval Coverage: secondary modules & support/guides routing
+# ======================================================================
+
+
+def test_stage4b_secondary_module_preservation_and_support_routing(engine):
+    # BMK-FAQ-03: "help center hub" + "contact uptoskills support" must not be overridden
+    # by 1-word "guides", and module resolves to "support" with all target record groups.
+    faq03 = engine.analyze(
+        "How many guides and answers are in the Help Center Hub, and how can users contact UpToSkills Support?"
+    )
+    assert faq03.domain == "student_app"
+    assert faq03.module == "support"
+    assert faq03.feature is None
+    assert "UPT-SUPPORT-HUB-001" in faq03.candidate_record_ids
+    assert "UPT-SUPPORT-002" in faq03.candidate_record_ids
+    assert faq03.candidate_record_ids.index("UPT-SUPPORT-002") < faq03.candidate_record_ids.index("UPT-SUPPORT-GUIDES-001")
+    assert len(faq03.signals["candidate_record_groups"]) >= 2
+
+    # Contextual FAQ categories inside Help Center must STILL preserve UPT-SUPPORT-FAQ-001 only.
+    faq_cats = engine.analyze("What FAQ categories are in the Help Center?")
+    assert faq_cats.module == "support"
+    assert faq_cats.feature == "faq"
+    assert faq_cats.candidate_record_ids == ["UPT-SUPPORT-FAQ-001"]
+
+    # BMK-ME-03: non-"compare" multi-feature internship question preserves all 3 records
+    # while dropping the generic "Student Dashboard" container fallback.
+    me03 = engine.analyze(
+        "How do Intern with UptoSkills, Jobflow Interns tab, and Student Dashboard My Internships serve different stages of finding and tracking internships?"
+    )
+    assert me03.domain == "student_app"
+    assert me03.module == "internships"
+    assert set(["UPT-DISCOVER-001", "UPT-JOBFLOW-001", "UPT-STUDENT-INTERNSHIPS-001"]) <= set(me03.candidate_record_ids)
+    assert "UPT-STUDENT-DASHBOARD-001" not in me03.candidate_record_ids
+
+    # BMK-ME-01: cross-product portal workspace comparison includes both Portal and Dashboard workspace.
+    me01 = engine.analyze(
+        "Compare the public UpToSkills website navigation with the authenticated InternOps Portal workspace."
+    )
+    assert me01.signals["relation_kind"] == "cross_product_comparison"
+    assert {"INTERNOPS-PORTAL-001", "INTERNOPS-DASHBOARD-001", "UPT-HOME-001"} <= set(me01.candidate_record_ids)
+
+    # Secondary distinct non-container module cues (e.g. BMK-IO-03, BMK-FAQ-04) are preserved cleanly.
+    io03 = engine.analyze("Where do InternOps announcements on the Notice Board and My Certificates appear?")
+    assert io03.domain == "internops"
+    assert {"INTERNOPS-NOTICE-BOARD-001", "INTERNOPS-CERTIFICATES-001"} <= set(io03.candidate_record_ids)
+
+    faq04 = engine.analyze(
+        "What does UpToSkills say about the cost of the first AI interview, Early Bird Pro pricing, and extra credits?"
+    )
+    assert faq04.domain == "student_app"
+    assert {"UPT-DISCOVER-004", "UPT-AI-INTERVIEW-001", "UPT-AI-INTERVIEW-003"} <= set(faq04.candidate_record_ids)

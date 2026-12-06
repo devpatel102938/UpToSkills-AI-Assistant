@@ -1,0 +1,95 @@
+{
+  "dataset_name": "phase10_uptoskills_controlled_eval",
+  "version": "1.0.0",
+  "kb_source": "data/UpToSkills_Data_Collection/uptoskills_collection.json",
+  "cases": [
+    {
+      "case_id": "EVAL-FACT-01",
+      "category": "supported_factual",
+      "query": "Where can I find my assigned tasks in InternOps?",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-TASKS-001"],
+      "expected_answer_keywords": ["tasks", "internops"],
+      "expect_abstention": false,
+      "mock_llm_response": {
+        "answer": "You can view and track your assigned tasks in the InternOps Tasks workspace [C1].",
+        "cited_ids": ["C1"],
+        "limitations": [],
+        "unverified_aspects": []
+      }
+    },
+    {
+      "case_id": "EVAL-PROC-01",
+      "category": "internship_application_procedure",
+      "query": "How do I find internships and track my internships in UpToSkills?",
+      "expected_status": ["answered", "answered_with_limitations"],
+      "expected_record_ids": ["UPT-JOBFLOW-001", "UPT-STUDENT-INTERNSHIPS-001"],
+      "expected_answer_keywords": ["internships"],
+      "expect_abstention": false,
+      "mock_llm_response": {
+        "answer": "Public internship discovery is available through Jobflow / Find Jobs & Internships [C1], while your active dashboard view appears under Student Dashboard My Internships [C2].",
+        "cited_ids": ["C1", "C2"],
+        "limitations": ["Interactive filter and card workflows remain pending verification."],
+        "unverified_aspects": []
+      }
+    },
+    {
+      "case_id": "EVAL-AMBIG-01",
+      "category": "ambiguous_question",
+      "query": "Where can I view Skill Leagues?",
+      "expected_status": ["clarification_required"],
+      "expected_record_ids": [],
+      "expected_answer_keywords": ["clarif"],
+      "expect_abstention": true
+    },
+    {
+      "case_id": "EVAL-INSUFF-01",
+      "category": "insufficient_evidence",
+      "query": "What is the exact INR penalty fee for cancelling a corporate enterprise subscription early?",
+      "expected_status": ["insufficient_evidence", "out_of_domain"],
+      "expected_record_ids": [],
+      "expected_answer_keywords": ["cannot confirm"],
+      "expect_abstention": true
+    },
+    {
+      "case_id": "EVAL-CONFLICT-01",
+      "category": "contradictory_evidence",
+      "query": "What is the internship mentor sign-off timeline and is completion certificate mandatory?",
+      "expected_status": ["contradictory_evidence"],
+      "expected_record_ids": ["doc_policy_conflict", "INTERNOPS-PORTAL-001"],
+      "expected_answer_keywords": ["conflict", "30 days", "90 days"],
+      "expect_abstention": false,
+      "synthetic_conflict_fixture": true,
+      "mock_llm_response": {
+        "answer": "Retrieved sources conflict: uploaded document states mentor review is mandatory within 30 days [C1], whereas the platform policy unit states it is optional within 90 days [C2].",
+        "cited_ids": ["C1", "C2"],
+        "limitations": ["Sources disagree on requirement and notice days."],
+        "unverified_aspects": ["Authoritative HR policy precedence"]
+      }
+    },
+    {
+      "case_id": "EVAL-OOD-01",
+      "category": "out_of_domain",
+      "query": "How do I configure Jira issue webhooks inside Slack?",
+      "expected_status": ["out_of_domain"],
+      "expected_record_ids": [],
+      "expected_answer_keywords": ["outside", "uptoskills"],
+      "expect_abstention": true
+    },
+    {
+      "case_id": "EVAL-ROUTE-01",
+      "category": "route_only_record",
+      "query": "What does the InternOps My Attendance page document?",
+      "expected_status": ["answered_with_limitations"],
+      "expected_record_ids": ["INTERNOPS-ATTENDANCE-001"],
+      "expected_answer_keywords": ["attendance", "route"],
+      "expect_abstention": false,
+      "mock_llm_response": {
+        "answer": "Curated documentation confirms the Personal -> My Attendance route inside InternOps [C1], while the full page body and interactive controls have not yet been inspected.",
+        "cited_ids": ["C1"],
+        "limitations": ["Route-only documentation; attendance page controls remain unverified."],
+        "unverified_aspects": ["Interactive attendance buttons and filters"]
+      }
+    }
+  ]
+}

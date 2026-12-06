@@ -97,6 +97,15 @@ _GENERIC_APPLY_RE = re.compile(
     r"^\s*(?:where|how)\s+(?:can|do|should|could)\s+i\s+apply\b[?!.]*$",
     re.I,
 )
+_PERSONAL_ATTENDANCE_RE = re.compile(
+    r"(?:"
+    r"\bhow\s+many\s+(?:days|hours|sessions|classes|times)\s+(?:have|did)\s+i\s+attend(?:ed)?\b"
+    r"|\b(?:what(?:'s|\s+is)|check|show(?:\s+me)?|tell\s+me|view)\s+my\s+attendance\s+(?:count|percentage|rate|record|score|history|report|total|days)\b"
+    r"|\bmy\s+attendance\s+(?:count|percentage|rate|score|history|report|total|days)\b"
+    r"|\b(?:am\s+i|was\s+i)\s+(?:marked\s+)?(?:present|absent)\b"
+    r")",
+    re.I,
+)
 
 # Shared platform guard terms (prevent false OOD on vague UpToSkills queries) -
 _PLATFORM_TERMS: Set[str] = {
@@ -139,11 +148,20 @@ _NAV_STRONG: Tuple[Tuple["re.Pattern[str]", float, str], ...] = (
     (re.compile(r"\b(?:where\s+to\s+find|find\s+my|locate\s+my|which\s+menu|which\s+tab|which\s+page)\b", re.I), 0.86, "location cue"),
     (re.compile(r"\b(?:navigate\s+(?:to|from)|go\s+(?:to|from)|take\s+me\s+to|how\s+(?:do|can)\s+i\s+(?:get\s+(?:to|from)|reach|find))\b", re.I), 0.86, "navigation route cue"),
     (re.compile(r"\b(?:sidebar|menu\s+item|route\s+for|url\s+for|link\s+to)\b", re.I), 0.80, "menu/route reference"),
-    (re.compile(r"^\s*(?:open|show|go\s+to|find)\s+[a-z0-9\s'-]{2,60}[?!.]?$", re.I), 0.78, "direct navigation command"),
+    (re.compile(r"^\s*(?:open|show(?:\s+me)?|go\s+to|find)\s+(?!how\s+to\b)[a-z0-9\s'-]{2,60}[?!.]?$", re.I), 0.78, "direct navigation command"),
 )
 
 _PROC_STRONG: Tuple[Tuple["re.Pattern[str]", float, str], ...] = (
-    (re.compile(r"\bhow\s+(?:do|can|should|would)\s+i\b", re.I), 0.90, "how do/can i"),
+    (
+        re.compile(
+            r"\bhow\s+(?:do|can|should|would)\s+"
+            r"(?:i|we|you|(?:a|an)\s+(?:intern|student|user|candidate|applicant|member)|"
+            r"interns|students|users|applicants|members)\b",
+            re.I,
+        ),
+        0.90,
+        "how do/can actor action",
+    ),
     (re.compile(r"(?:^|(?:[.?!;:,]|\.\.\.)\s+)how\s+to\b|\bsteps\s+to\b|\bstep[-\s]+by[-\s]+step\b", re.I), 0.88, "how-to / steps"),
     (re.compile(r"\b(?:walk\s+me\s+through|procedure\s+(?:for|to)|process\s+(?:to|for))\b", re.I), 0.84, "procedure request"),
     (re.compile(r"\bcan\s+i\s+(?:apply|submit|create|upload|revoke|buy|purchase|edit|update|register|join|download|link|connect|use|access|import|export|check|view)\b", re.I), 0.78, "action eligibility/how-to"),
@@ -152,8 +170,21 @@ _PROC_STRONG: Tuple[Tuple["re.Pattern[str]", float, str], ...] = (
 _INFO_STRONG: Tuple[Tuple["re.Pattern[str]", float, str], ...] = (
     (re.compile(r"\bwhat\s+happens\s+(?:when|if|after|once|while)\b", re.I), 0.88, "what happens when/if"),
     (re.compile(r"(?:^|(?:[.?!;:,]|\.\.\.)\s+)what\s+(?:is|are|does|do)\b", re.I), 0.90, "what is/are/does"),
-    (re.compile(r"(?:^|(?:[.?!;:,]|\.\.\.)\s+)what\s+(?:[a-z0-9'\-]+\s+){0,5}(?:is|are|do|does|can)\b", re.I), 0.86, "what question"),
+    (
+        re.compile(
+            r"(?:^|(?:[.?!;:,]|\.\.\.)\s+(?:(?:and|or|then)\s+)?|\band\s+(?=what\b))"
+            r"what\s+(?:[a-z0-9'\-,]+\s+){0,12}"
+            r"(?:is|are|was|were|do|does|did|can|could|will|would|shall|should|may|might|must|"
+            r"apply|applies|appear|appears|exist|exists|remain|remains|occur|occurs|"
+            r"include|includes|cover|covers|belong|belongs|show|shows|display|displays|"
+            r"require|requires|need|needs|work|works|cost|costs|happen|happens)\b",
+            re.I,
+        ),
+        0.86,
+        "what question",
+    ),
     (re.compile(r"\bhow\s+(?:does|do\s+(?!i\b))", re.I), 0.88, "how does/do question"),
+    (re.compile(r"\bhow\s+(?:many|much|often)\b", re.I), 0.86, "quantitative factual question"),
     (re.compile(r"\bwhy\s+(?:is|are|do|does|did|won't|can't)\b", re.I), 0.76, "why question"),
     (re.compile(r"\b(?:tell\s+me\s+about|explain|describe|overview\s+of|details\s+(?:about|of|on))\b", re.I), 0.86, "overview / explanation"),
     (re.compile(r"\b(?:difference\s+between|compare|vs\.?|versus|meaning\s+of)\b", re.I), 0.88, "comparison / definition"),
@@ -216,6 +247,7 @@ class DomainModuleMatch:
     reasons: List[str] = field(default_factory=list)
     scores: Dict[str, float] = field(default_factory=dict)
     relation_kind: Optional[str] = None
+    candidate_record_groups: List[List[str]] = field(default_factory=list)
 
 
 class IntentClassifier:
@@ -408,11 +440,13 @@ class DomainAndModuleClassifier:
             if not subsumed:
                 matched_specs.append((score_a, spec_a))
 
-        # Prefer specific domain sub-modules over container "dashboard" fallback,
-        # then higher match score, then concrete feature over module-wide fallback.
+        # Prefer specific non-dashboard modules; let stronger multi-word exact matches (>= 0.82,
+        # e.g. "help center hub", "contact uptoskills support") outrank 1-word feature tags,
+        # while still preferring specific features when phrase specificity ties or is moderate.
         matched_specs.sort(
             key=lambda item: (
-                0 if item[1].module == "dashboard" else 1,
+                0 if (item[1].module == "dashboard" and item[1].feature is None) else 1,
+                1 if item[0] >= 0.82 else 0,
                 1 if item[1].feature is not None else 0,
                 item[0],
                 1 if item[1].domain is not None else 0,
@@ -454,9 +488,10 @@ class DomainAndModuleClassifier:
                 reasons.append("read-only / manager certificate cue aligns with internops")
 
         # 3. Check platform guard vocabulary, external-tool & OOD indicators -
+        personal_att_hit = bool(_PERSONAL_ATTENDANCE_RE.search(text))
         generic_apply_hit = bool(_GENERIC_APPLY_RE.search(text)) and not matched_specs
-        has_platform_vocab = bool(tokens & _PLATFORM_TERMS) or bool(matched_specs) or generic_apply_hit
-        has_brand_anchor = bool(_BRAND_ANCHOR_RE.search(text)) or _has_brand_unique_match(matched_specs)
+        has_platform_vocab = bool(tokens & _PLATFORM_TERMS) or bool(matched_specs) or generic_apply_hit or personal_att_hit
+        has_brand_anchor = bool(_BRAND_ANCHOR_RE.search(text)) or _has_brand_unique_match(matched_specs) or personal_att_hit
         external_tool_hit = bool(_EXTERNAL_PRODUCT_RE.search(text))
         ood_hit = any(rx.search(text) for rx in _OOD_PATTERNS)
 
@@ -470,10 +505,15 @@ class DomainAndModuleClassifier:
             has_platform_vocab = False
             matched_specs = []
             reasons.append("explicit out-of-domain topic indicator")
+        elif personal_att_hit:
+            domain_scores["internops"] = max(domain_scores["internops"], 0.65)
+            reasons.append("personal attendance data request (live user account data unavailable; distinguished from platform navigation)")
 
         # Select primary module/feature candidate ---------------------------
         chosen_spec: Optional[ModulePatternSpec] = matched_specs[0][1] if matched_specs else None
         module_confidence = _clamp_score(min(0.97, matched_specs[0][0])) if matched_specs else 0.0
+        if personal_att_hit and chosen_spec is None and "INTERNOPS-ATTENDANCE-001" in self.catalog.records_by_id:
+            module_confidence = 0.80
 
         # 4. Evaluate in-domain vs out-of-domain vs multi-product relation ---
         s_stu = min(0.98, domain_scores["student_app"])
@@ -502,10 +542,14 @@ class DomainAndModuleClassifier:
 
         # 4a. Documented cross-product navigation transition (e.g. public website -> Intern Portal)
         if transition_hit and not containment_conflict:
+            base_trans = self.catalog.transition_record_ids("public_internship_to_internops")
+            spec_groups = self._collect_candidate_record_groups(matched_specs, domain=None)
             transition_ids = _dedupe_preserve(
-                self.catalog.transition_record_ids("public_internship_to_internops")
-                + self._collect_candidate_records(matched_specs, domain=None)
+                base_trans + self._collect_candidate_records(matched_specs, domain=None)
             )
+            trans_groups = [[rid] for rid in base_trans] + [
+                g for g in spec_groups if any(rid not in base_trans for rid in g)
+            ]
             return DomainModuleMatch(
                 domain=None,
                 module=chosen_spec.module if chosen_spec else "portal",
@@ -522,6 +566,7 @@ class DomainAndModuleClassifier:
                 reasons=reasons + ["documented cross-product transition (UPT-DISCOVER-001 -> INTERNOPS-PORTAL-001)"],
                 scores={"student_app": _clamp_score(max(s_stu, 0.65)), "internops": _clamp_score(max(s_ops, 0.65))},
                 relation_kind="cross_product_transition",
+                candidate_record_groups=trans_groups,
             )
 
         both_high = (s_stu >= 0.45 and s_ops >= 0.45)
@@ -535,14 +580,17 @@ class DomainAndModuleClassifier:
         # 4b. Cross-product comparison (preserve records from both products without forcing conflict)
         if multi_product_overlap and comparison_hit and not containment_conflict:
             comp_ids = self._collect_candidate_records(matched_specs, domain=None)
+            comp_groups = self._collect_candidate_record_groups(matched_specs, domain=None)
             added_root_fallback = False
             if explicit_student and not self.catalog.records_for_domain(comp_ids, "student_app"):
                 if "UPT-HOME-001" in self.catalog.records_by_id:
                     comp_ids.append("UPT-HOME-001")
+                    comp_groups.append(["UPT-HOME-001"])
                     added_root_fallback = True
             if explicit_ops and not self.catalog.records_for_domain(comp_ids, "internops"):
                 if "INTERNOPS-PORTAL-001" in self.catalog.records_by_id:
                     comp_ids.append("INTERNOPS-PORTAL-001")
+                    comp_groups.append(["INTERNOPS-PORTAL-001"])
                     added_root_fallback = True
             comp_ids = _dedupe_preserve(comp_ids)
             distinct_modules = {s.module for _, s in matched_specs}
@@ -567,6 +615,7 @@ class DomainAndModuleClassifier:
                 reasons=reasons + [f"cross-product comparison query (student_app={s_stu:.2f}, internops={s_ops:.2f})"],
                 scores={"student_app": _clamp_score(s_stu), "internops": _clamp_score(s_ops)},
                 relation_kind="cross_product_comparison",
+                candidate_record_groups=comp_groups,
             )
 
         # 4c. Contradictory / conflicting product signals
@@ -596,12 +645,73 @@ class DomainAndModuleClassifier:
                 relation_kind="product_conflict",
             )
 
-        # 4d. Check ambiguous shared module OR insufficient domain confidence
+        # 4d. Check personal-data request boundary before standard routing
+        if personal_att_hit and not multi_product_overlap and not comparison_hit and not transition_hit:
+            att_ids = ["INTERNOPS-ATTENDANCE-001"] if "INTERNOPS-ATTENDANCE-001" in self.catalog.records_by_id else []
+            return DomainModuleMatch(
+                domain="internops",
+                module="attendance",
+                feature=None,
+                domain_confidence=_clamp_score(min(0.98, 0.55 + 0.35 * min(1.0, s_ops) + 0.15 * min(1.0, margin))),
+                module_confidence=max(module_confidence, 0.80),
+                is_in_domain=True,
+                needs_clarification=True,
+                clarification_reason=(
+                    "Personal attendance counts or live user records cannot be accessed by this documentation "
+                    "assistant, and the InternOps Portal My Attendance page (/attendance) is documented as a "
+                    "route-only section (alongside the Dashboard summary card \"This month's attendance\") "
+                    "without captured inner controls."
+                ),
+                clarification_questions=[
+                    "Are you asking where to check attendance in InternOps Portal (/attendance or Dashboard), or do you want to search an attendance document you uploaded?"
+                ],
+                candidate_domains=["internops"],
+                candidate_record_ids=att_ids,
+                matched_record_route_only=self.catalog.route_only_status(att_ids) if att_ids else None,
+                reasons=reasons,
+                scores={"student_app": _clamp_score(s_stu), "internops": _clamp_score(s_ops)},
+                relation_kind="personal_data_request",
+            )
+
+        # 4e. Check ambiguous shared module OR insufficient domain confidence
         shared_module_matched = (
             chosen_spec is not None
             and chosen_spec.domain is None
             and top_dom_score < config.domain_confidence_threshold
         )
+        # Generic platform vocabulary alone (e.g. "uptoskills", "intern") without any
+        # product/module cue must not force clarification when a clear question/request intent exists;
+        # route it through full-KB retrieval so Phase 9 evaluates real corpus evidence or abstains.
+        unscoped_generic_question = (
+            not shared_module_matched
+            and not matched_specs
+            and not generic_apply_hit
+            and not personal_att_hit
+            and top_dom_score < config.out_of_domain_threshold
+            and has_platform_vocab
+            and intent_result.intent != "unknown"
+        )
+        if unscoped_generic_question:
+            return DomainModuleMatch(
+                domain=None,
+                module=None,
+                feature=None,
+                domain_confidence=0.0,
+                module_confidence=0.0,
+                is_in_domain=True,
+                needs_clarification=False,
+                clarification_reason=None,
+                clarification_questions=[],
+                candidate_domains=[],
+                candidate_record_ids=[],
+                matched_record_route_only=None,
+                reasons=reasons + [
+                    "generic platform terms with clear intent and zero domain/module match; routing to full-KB evidence evaluation"
+                ],
+                scores={"student_app": _clamp_score(s_stu), "internops": _clamp_score(s_ops)},
+                relation_kind="unscoped_platform_query",
+            )
+
         low_domain_confidence = top_dom_score < config.domain_confidence_threshold
 
         if shared_module_matched or low_domain_confidence:
@@ -622,42 +732,41 @@ class DomainAndModuleClassifier:
         # Heuristic routing domain confidence boosted by margin, strictly capped <= 0.98
         raw_dom_conf = min(0.98, 0.55 + 0.35 * min(1.0, top_dom_score) + 0.15 * min(1.0, margin))
 
-        # Prefer catalog entry explicitly belonging to the resolved domain over shared fallback
-        applicable_specs = [
-            spec for _, spec in matched_specs if spec.domain in (resolved_domain, None)
+        applicable_items = [
+            (score, spec) for score, spec in matched_specs if spec.domain in (resolved_domain, None)
         ]
         domain_matched_spec: Optional[ModulePatternSpec] = None
-        for spec in applicable_specs:
+        for _, spec in applicable_items:
             if spec.domain == resolved_domain:
                 domain_matched_spec = spec
                 break
-        if domain_matched_spec is None and applicable_specs:
-            domain_matched_spec = applicable_specs[0]
+        if domain_matched_spec is None and applicable_items:
+            domain_matched_spec = applicable_items[0][1]
 
-        distinct_applicable_modules = {s.module for s in applicable_specs}
-        if comparison_hit and len(applicable_specs) > 1:
-            resolved_module = (
-                domain_matched_spec.module
-                if domain_matched_spec and len(distinct_applicable_modules) == 1
-                else None
-            )
+        if comparison_hit and len(applicable_items) > 1:
+            kept_items = applicable_items
+        else:
+            kept_items = self._select_effective_domain_specs(applicable_items)
+
+        distinct_modules = {s.module for _, s in kept_items}
+        distinct_features = {s.feature for _, s in kept_items if s.feature is not None}
+        if len(kept_items) == 1:
+            only_spec = kept_items[0][1]
+            resolved_module = only_spec.module
+            resolved_feature = only_spec.feature
+        elif len(distinct_modules) == 1:
+            resolved_module = kept_items[0][1].module
             resolved_feature = (
-                domain_matched_spec.feature
-                if domain_matched_spec and len(distinct_applicable_modules) == 1
+                next(iter(distinct_features))
+                if len(distinct_features) == 1 and all(s.feature is not None for _, s in kept_items)
                 else None
-            )
-            rec_ids = self._collect_candidate_records(
-                [item for item in matched_specs if item[1].domain in (resolved_domain, None)],
-                resolved_domain,
             )
         else:
-            resolved_module = domain_matched_spec.module if domain_matched_spec else None
-            resolved_feature = domain_matched_spec.feature if domain_matched_spec else None
-            rec_ids = (
-                self.catalog.records_for_domain(domain_matched_spec.record_ids, resolved_domain)
-                if domain_matched_spec is not None
-                else []
-            )
+            resolved_module = None
+            resolved_feature = None
+
+        rec_ids = self._collect_candidate_records(kept_items, resolved_domain)
+        rec_groups = self._collect_candidate_record_groups(kept_items, resolved_domain)
         route_only = self.catalog.route_only_status(rec_ids) if rec_ids else None
 
         return DomainModuleMatch(
@@ -675,7 +784,48 @@ class DomainAndModuleClassifier:
             matched_record_route_only=route_only,
             reasons=reasons + [f"resolved domain={resolved_domain} (margin={margin:.2f})"],
             scores={"student_app": _clamp_score(s_stu), "internops": _clamp_score(s_ops)},
+            candidate_record_groups=rec_groups,
         )
+
+    def _select_effective_domain_specs(
+        self,
+        applicable_items: Sequence[Tuple[float, ModulePatternSpec]],
+    ) -> List[Tuple[float, ModulePatternSpec]]:
+        """
+        Preserves complementary secondary module/feature matches while dropping redundant
+        container (`dashboard` with feature=None) and same-module catch-all specs when concrete
+        sub-features matched.
+        """
+        if len(applicable_items) <= 1:
+            return list(applicable_items)
+
+        has_non_container = any(
+            spec.module != "dashboard" or spec.feature is not None
+            for _, spec in applicable_items
+        )
+        filtered = [
+            (score, spec)
+            for score, spec in applicable_items
+            if not (has_non_container and spec.module == "dashboard" and spec.feature is None)
+        ] or list(applicable_items)
+
+        # Keep strong explicit matches (>= 0.68) when present so supporting single-noun cues
+        # don't dilute focused lookups.
+        strong_items = [(score, spec) for score, spec in filtered if score >= 0.68]
+        if strong_items:
+            filtered = strong_items
+
+        # Exclude generic module-wide fallback (feature=None) when specific feature(s) of
+        # that exact same module already matched strongly.
+        modules_with_concrete_features = {
+            spec.module for score, spec in filtered if spec.feature is not None and score >= 0.68
+        }
+        deduped = [
+            (score, spec)
+            for score, spec in filtered
+            if not (spec.feature is None and spec.module in modules_with_concrete_features)
+        ]
+        return deduped or filtered
 
     def _collect_candidate_records(
         self,
@@ -687,6 +837,23 @@ class DomainAndModuleClassifier:
         for _, spec in matched_specs:
             ids.extend(self.catalog.records_for_domain(spec.record_ids, domain))
         return _dedupe_preserve(ids)
+
+    def _collect_candidate_record_groups(
+        self,
+        matched_specs: Sequence[Tuple[float, ModulePatternSpec]],
+        domain: Optional[ProductDomain],
+    ) -> List[List[str]]:
+        """Collects per-spec candidate record groups, deduplicated while preserving spec order."""
+        groups: List[List[str]] = []
+        seen_tuples: Set[Tuple[str, ...]] = set()
+        for _, spec in matched_specs:
+            dom_ids = _dedupe_preserve(self.catalog.records_for_domain(spec.record_ids, domain))
+            if dom_ids:
+                key = tuple(dom_ids)
+                if key not in seen_tuples:
+                    seen_tuples.add(key)
+                    groups.append(dom_ids)
+        return groups
 
     def _build_clarification_match(
         self,
