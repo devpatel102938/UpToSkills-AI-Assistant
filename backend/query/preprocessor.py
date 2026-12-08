@@ -22,6 +22,96 @@ _ALNUM_RE = re.compile(r"[A-Za-z0-9]")
 _TOKEN_RE = re.compile(r"[a-z0-9]+(?:[-'][a-z0-9]+)*")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.?!])\s+")
 
+_PHRASE_NORMALIZATIONS = (
+    (re.compile(r"\bup\s+to\s+skills\b", re.IGNORECASE), "UpToSkills"),
+    (re.compile(r"\bintern\s+ops\b", re.IGNORECASE), "InternOps"),
+)
+
+_TYPO_MAP = {
+    "wat": "what",
+    "wht": "what",
+    "whr": "where",
+    "hw": "how",
+    "montly": "monthly",
+    "mothly": "monthly",
+    "monhtly": "monthly",
+    "wekly": "weekly",
+    "weekely": "weekly",
+    "dailey": "daily",
+    "dialy": "daily",
+    "winer": "winner",
+    "winers": "winners",
+    "wining": "winning",
+    "rewrd": "reward",
+    "rewrds": "rewards",
+    "reword": "reward",
+    "rewords": "rewards",
+    "priz": "prize",
+    "prizs": "prizes",
+    "intervew": "interview",
+    "intervews": "interviews",
+    "intreview": "interview",
+    "intreviews": "interviews",
+    "leauge": "league",
+    "leauges": "leagues",
+    "leage": "league",
+    "leages": "leagues",
+    "compitition": "competition",
+    "compititions": "competitions",
+    "competion": "competition",
+    "competions": "competitions",
+    "certificat": "certificate",
+    "certificats": "certificates",
+    "certficate": "certificate",
+    "certficates": "certificates",
+    "internshp": "internship",
+    "internshps": "internships",
+    "intership": "internship",
+    "interships": "internships",
+    "dashbord": "dashboard",
+    "dashbaord": "dashboard",
+    "attendence": "attendance",
+    "attandance": "attendance",
+    "reedem": "redeem",
+    "redem": "redeem",
+    "redemtion": "redemption",
+    "reedemption": "redemption",
+    "eligibilty": "eligibility",
+    "eligiblity": "eligibility",
+    "benifit": "benefit",
+    "benifits": "benefits",
+    "activty": "activity",
+    "activties": "activities",
+    "achievment": "achievement",
+    "achievments": "achievements",
+    "leaderbord": "leaderboard",
+    "leadrboard": "leaderboard",
+    "notifcation": "notification",
+    "notifcations": "notifications",
+}
+_TYPO_WORD_RE = re.compile(
+    r"\b(" + "|".join(re.escape(k) for k in sorted(_TYPO_MAP, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def _normalize_typos_and_informal(text: str) -> str:
+    """Normalizes common typos and spacing variants while preserving casing where sensible."""
+    out = text
+    for rx, repl in _PHRASE_NORMALIZATIONS:
+        out = rx.sub(repl, out)
+
+    def _replace_word(match: "re.Match[str]") -> str:
+        word = match.group(1)
+        replacement = _TYPO_MAP[word.lower()]
+        if word.isupper() and len(word) > 1:
+            return replacement.upper()
+        if word[:1].isupper():
+            return replacement.capitalize()
+        return replacement
+
+    return _TYPO_WORD_RE.sub(_replace_word, out)
+
 
 def _smart_truncate(cleaned: str, max_length: int) -> str:
     """
@@ -117,6 +207,8 @@ def preprocess_query(
     cleaned = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", cleaned)
     # Strip dangling surrounding quotes/punctuation while keeping meaningful ? or ! at end
     cleaned = cleaned.strip("\"'` ")
+    if cleaned:
+        cleaned = _normalize_typos_and_informal(cleaned)
 
     if not cleaned or not _ALNUM_RE.search(cleaned):
         return PreprocessedQuery(

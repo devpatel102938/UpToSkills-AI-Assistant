@@ -60,6 +60,7 @@ from backend.retrieval import (
     QueryEmbeddingService,
     RetrievalRequest,
     SemanticRetrievalEngine,
+    TrustedAuthContext,
 )
 from backend.retrieval.phase9_models import ContextBundle
 
@@ -129,6 +130,7 @@ def run_stage4_benchmark(
     provider_eval_slots: Optional[Sequence[int]] = None,
     provider_eval_max_cases: int = 4,
     use_llm_evaluation: bool = False,
+    auth_context: Optional[TrustedAuthContext] = None,
 ) -> BenchmarkReport:
     """
     Executes the full Stage 4 benchmark across isolated curated KB storage and returns
@@ -193,11 +195,11 @@ def run_stage4_benchmark(
                 phase7_analysis=q_analysis,
             )
             t_r0 = time.perf_counter()
-            ret_res = retrieval_engine.retrieve(req)
+            ret_res = retrieval_engine.retrieve(req, auth_context=auth_context)
             retrieval_ms = round((time.perf_counter() - t_r0) * 1000.0, 2)
 
             # Stage 9a & 9b: Evidence Evaluation & Context Building
-            ev_res = evaluator.evaluate(ret_res)
+            ev_res = evaluator.evaluate(ret_res, auth_context=auth_context)
             eval_ms = round(float(ev_res.evaluation_latency_ms or 0.0), 2)
 
             t_c0 = time.perf_counter()
@@ -244,6 +246,7 @@ def run_stage4_benchmark(
                 ctx_bundle,
                 evaluation_result=ev_res,
                 query_analysis=q_analysis,
+                auth_context=auth_context,
                 enforce_upload_ownership=True,
             )
             gen_ms = round(float(gen_res.latency_ms or 0.0), 2)

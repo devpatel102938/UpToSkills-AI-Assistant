@@ -119,7 +119,10 @@ _PLATFORM_TERMS: Set[str] = {
     "pricing", "rookie", "referral", "refer", "onboarding", "resume", "jobflow",
     "jobfair", "fairs", "ambassador", "faq", "faqs", "guide", "guides", "interview",
     "assessment", "credits", "completion", "thrill", "enterprise", "community",
-    "communities", "insights", "bookmark", "login",
+    "communities", "insights", "bookmark", "login", "reward", "rewards", "winner",
+    "winners", "xp", "coin", "coins", "leaderboard", "ranking", "rankings",
+    "prize", "prizes", "mystery", "streak", "redeem", "redemption", "hall", "fame",
+    "pro", "elite",
 }
 
 # Explicit out-of-domain cues ------------------------------------------------
@@ -175,6 +178,7 @@ _INFO_STRONG: Tuple[Tuple["re.Pattern[str]", float, str], ...] = (
             r"(?:^|(?:[.?!;:,]|\.\.\.)\s+(?:(?:and|or|then)\s+)?|\band\s+(?=what\b))"
             r"what\s+(?:[a-z0-9'\-,]+\s+){0,12}"
             r"(?:is|are|was|were|do|does|did|can|could|will|would|shall|should|may|might|must|"
+            r"get|earn|win|receive|"
             r"apply|applies|appear|appears|exist|exists|remain|remains|occur|occurs|"
             r"include|includes|cover|covers|belong|belongs|show|shows|display|displays|"
             r"require|requires|need|needs|work|works|cost|costs|happen|happens)\b",
@@ -183,6 +187,9 @@ _INFO_STRONG: Tuple[Tuple["re.Pattern[str]", float, str], ...] = (
         0.86,
         "what question",
     ),
+    (re.compile(r"\b(?:what|which)\s+(?:[a-z0-9'\-,]+\s+){0,8}(?:reward|rewards|prize|prizes|xp|aura|coin|coins|benefit|benefits)\b", re.I), 0.84, "reward/benefit inquiry"),
+    (re.compile(r"\b(?:do|can|will|would|could)\s+(?:i|we|students?|interns?|users?|members?)\s+(?:get|earn|win|receive)\b", re.I), 0.84, "reward eligibility question"),
+    (re.compile(r"\b(?:is|are)\s+(?:[a-z0-9'\-]+\s+){1,6}(?:given|awarded|rewarded|earned|included|available|free|supported)\b", re.I), 0.82, "availability/reward factual question"),
     (re.compile(r"\bhow\s+(?:does|do\s+(?!i\b))", re.I), 0.88, "how does/do question"),
     (re.compile(r"\bhow\s+(?:many|much|often)\b", re.I), 0.86, "quantitative factual question"),
     (re.compile(r"\bwhy\s+(?:is|are|do|does|did|won't|can't)\b", re.I), 0.76, "why question"),
@@ -679,31 +686,51 @@ class DomainAndModuleClassifier:
             and chosen_spec.domain is None
             and top_dom_score < config.domain_confidence_threshold
         )
-        # Generic platform vocabulary alone (e.g. "uptoskills", "intern") without any
-        # product/module cue must not force clarification when a clear question/request intent exists;
-        # route it through full-KB retrieval so Phase 9 evaluates real corpus evidence or abstains.
-        unscoped_generic_question = (
+        default_dom_threshold = QueryConfig().domain_confidence_threshold
+
+        # Resolve unambiguous single-domain exclusive module queries even when only
+        # supporting module keywords matched, instead of forcing premature clarification.
+        unambiguous_single_domain_module = (
             not shared_module_matched
-            and not matched_specs
             and not generic_apply_hit
             and not personal_att_hit
-            and top_dom_score < config.out_of_domain_threshold
+            and chosen_spec is not None
+            and chosen_spec.domain is not None
+            and chosen_spec.disambiguates_domain
+            and min(s_stu, s_ops) == 0.0
+            and top_dom_score >= 0.25
+            and intent_result.intent != "unknown"
+            and config.domain_confidence_threshold <= default_dom_threshold
+        )
+
+        # Generic platform vocabulary alone (e.g. "uptoskills", "intern") or weak
+        # non-conflicting platform queries without shared-module ambiguity must not force
+        # clarification when a clear question/request intent exists; route through KB retrieval.
+        unscoped_generic_question = (
+            not shared_module_matched
+            and not generic_apply_hit
+            and not personal_att_hit
+            and not unambiguous_single_domain_module
+            and (chosen_spec is None or chosen_spec.module != "tasks")
+            and not (s_stu > 0.0 and s_ops > 0.0)
+            and top_dom_score < config.domain_confidence_threshold
             and has_platform_vocab
             and intent_result.intent != "unknown"
+            and config.domain_confidence_threshold <= default_dom_threshold
         )
         if unscoped_generic_question:
             return DomainModuleMatch(
                 domain=None,
-                module=None,
-                feature=None,
+                module=chosen_spec.module if chosen_spec else None,
+                feature=chosen_spec.feature if chosen_spec else None,
                 domain_confidence=0.0,
-                module_confidence=0.0,
+                module_confidence=module_confidence if chosen_spec else 0.0,
                 is_in_domain=True,
                 needs_clarification=False,
                 clarification_reason=None,
                 clarification_questions=[],
                 candidate_domains=[],
-                candidate_record_ids=[],
+                candidate_record_ids=self._collect_candidate_records(matched_specs, domain=None) if matched_specs else [],
                 matched_record_route_only=None,
                 reasons=reasons + [
                     "generic platform terms with clear intent and zero domain/module match; routing to full-KB evidence evaluation"
@@ -712,7 +739,10 @@ class DomainAndModuleClassifier:
                 relation_kind="unscoped_platform_query",
             )
 
-        low_domain_confidence = top_dom_score < config.domain_confidence_threshold
+        low_domain_confidence = (
+            top_dom_score < config.domain_confidence_threshold
+            and not unambiguous_single_domain_module
+        )
 
         if shared_module_matched or low_domain_confidence:
             return self._build_clarification_match(

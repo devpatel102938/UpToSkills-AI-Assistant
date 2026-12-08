@@ -9,7 +9,7 @@ import math
 import os
 import shutil
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 logger = logging.getLogger("rag.config")
 
@@ -554,3 +554,38 @@ PHASE10_TEMPERATURE = float(os.getenv("RAG_PHASE10_TEMPERATURE", "0.0"))
 PHASE10_MAX_PROMPT_TOKENS = int(os.getenv("RAG_PHASE10_MAX_PROMPT_TOKENS", "3000"))
 PHASE10_MAX_PROMPT_ITEMS = int(os.getenv("RAG_PHASE10_MAX_PROMPT_ITEMS", "8"))
 PHASE10_ENABLE_ESCALATION_HINTS = _env_bool("RAG_PHASE10_ENABLE_ESCALATION_HINTS", True)
+
+
+def _env_csv_tuple(name: str, default: Tuple[str, ...]) -> Tuple[str, ...]:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    items = tuple(
+        part.strip().lower().rstrip(".")
+        for part in raw.split(",")
+        if part.strip()
+    )
+    return items or default
+
+
+# W1.2a: Live Official Website Retrieval & Isolated Web Cache (Disabled by Default)
+LIVE_WEB_ENABLED = _env_bool("RAG_ENABLE_LIVE_WEB", False)
+WEB_CACHE_DB_PATH = Path(
+    os.getenv("RAG_WEB_CACHE_DB_PATH")
+    or str(BACKEND_DIR / "storage" / "web_cache" / "web_cache.db")
+)
+LIVE_WEB_APPROVED_HOSTS = _env_csv_tuple(
+    "RAG_LIVE_WEB_APPROVED_HOSTS",
+    ("uptoskills.com", "internops.uptoskills.com"),
+)
+LIVE_WEB_PENDING_HOSTS = _env_csv_tuple(
+    "RAG_LIVE_WEB_PENDING_HOSTS",
+    ("recruitus.uptoskills.com",),
+)
+LIVE_WEB_REQUEST_TIMEOUT_SECONDS = float(os.getenv("RAG_LIVE_WEB_TIMEOUT_SECONDS", "8.0"))
+LIVE_WEB_MAX_RESPONSE_BYTES = int(os.getenv("RAG_LIVE_WEB_MAX_BYTES", str(1024 * 1024)))
+LIVE_WEB_MAX_REDIRECTS = int(os.getenv("RAG_LIVE_WEB_MAX_REDIRECTS", "3"))
+LIVE_WEB_TTL_STATIC_SECONDS = int(os.getenv("RAG_LIVE_WEB_TTL_STATIC_SECONDS", str(18 * 3600)))
+LIVE_WEB_TTL_EVENTS_SECONDS = int(os.getenv("RAG_LIVE_WEB_TTL_EVENTS_SECONDS", str(2 * 3600)))
+LIVE_WEB_TTL_LATEST_SECONDS = int(os.getenv("RAG_LIVE_WEB_TTL_LATEST_SECONDS", str(20 * 60)))
+LIVE_WEB_STALENESS_DAYS = int(os.getenv("RAG_LIVE_WEB_STALENESS_DAYS", "7"))

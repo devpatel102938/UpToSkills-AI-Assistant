@@ -21,7 +21,14 @@ from backend.llm.config import load_llm_routing_config
 from backend.llm.exceptions import sanitize_error_text
 from backend.llm.fallback_router import FallbackLLMRouter
 from backend.query.models import QueryAnalysisResult
-from backend.retrieval.auth import AuthenticationError, AuthorizationError, TrustedAuthContext, validate_trusted_auth
+from backend.retrieval.auth import (
+    AUTH_DENIAL_ERROR_CODES,
+    AuthenticationError,
+    AuthorizationError,
+    TrustedAuthContext,
+    is_private_internops_evidence,
+    validate_trusted_auth,
+)
 from backend.retrieval.phase9_models import (
     CitationReference,
     ContextBundle,
@@ -108,6 +115,26 @@ def _source_metadata_from_references(
             entry["verification_level"] = ref.verification_level
         if ref.limitations:
             entry["limitations"] = list(ref.limitations)
+        if ref.hostname:
+            entry["hostname"] = ref.hostname
+        if ref.published_at:
+            entry["published_at"] = ref.published_at
+        if ref.retrieved_at:
+            entry["retrieved_at"] = ref.retrieved_at
+        if ref.cache_hit is not None:
+            entry["cache_hit"] = ref.cache_hit
+        if ref.freshness_status:
+            entry["freshness_status"] = ref.freshness_status
+        if ref.freshness_score is not None:
+            entry["freshness_score"] = ref.freshness_score
+        if ref.authority_tier:
+            entry["authority_tier"] = ref.authority_tier
+        if ref.validation_status:
+            entry["validation_status"] = ref.validation_status
+        if ref.supporting_sources:
+            entry["supporting_sources"] = list(ref.supporting_sources)
+        if ref.supporting_evidence_refs:
+            entry["supporting_evidence_refs"] = list(ref.supporting_evidence_refs)
         if isinstance(ref, RetrievedSourceReference):
             if ref.relevance_label:
                 entry["relevance_label"] = ref.relevance_label
@@ -136,18 +163,54 @@ def _is_uploaded_evidence_authorized(
     return True
 
 
+def _is_internops_evidence_authorized(
+    ev: Optional[ContextEvidence],
+    *,
+    ref: Optional[CitationReference] = None,
+    exclude_private_internops: bool,
+) -> bool:
+    """
+    Fail-closed authorization gate for authenticated InternOps KB entries.
+    """
+    if not exclude_private_internops:
+        return True
+    record_id = (
+        (ev.record_id if ev is not None else None)
+        or (ref.record_id if ref is not None else None)
+    )
+    source_url = (
+        (ev.source_url if ev is not None else None)
+        or (ref.source_url if ref is not None else None)
+    )
+    product_key = (
+        getattr(ev, "product_key", None)
+        or (ev.metadata.get("product_key") if ev is not None and ev.metadata else None)
+    )
+    metadata = ev.metadata if ev is not None else None
+    return not is_private_internops_evidence(
+        record_id=record_id,
+        product_key=product_key,
+        source_url=source_url,
+        metadata=metadata,
+    )
+
+
 def _filter_authorized_context_bundle(
     context_bundle: ContextBundle,
     *,
     exclude_uploaded: bool,
     allowed_owner_user_id: Optional[str],
     enforce_upload_ownership: bool,
+    exclude_private_internops: bool = False,
+    out_blocked: Optional[Dict[str, int]] = None,
 ) -> Tuple[ContextBundle, int]:
     """
     Fail-closed defense-in-depth filter ensuring unauthorized private uploaded document
-    references never reach prompt assembly, generated citations, or failure-preserved sources.
+    or authenticated InternOps references never reach prompt assembly, generated citations,
+    or failure-preserved sources.
     """
-    blocked = 0
+    blocked_uploads = 0
+    blocked_internops = 0
     ev_by_id: Dict[str, ContextEvidence] = {ev.evidence_id: ev for ev in context_bundle.selected_evidence}
     kept_evidence: List[ContextEvidence] = []
     kept_eids: set[str] = set()
@@ -159,7 +222,13 @@ def _filter_authorized_context_bundle(
             allowed_owner_user_id=allowed_owner_user_id,
             enforce_upload_ownership=enforce_upload_ownership,
         ):
-            blocked += 1
+            blocked_uploads += 1
+            continue
+        if ev.source_type == "platform_knowledge_base" and not _is_internops_evidence_authorized(
+            ev,
+            exclude_private_internops=exclude_private_internops,
+        ):
+            blocked_internops += 1
             continue
         kept_evidence.append(ev)
         kept_eids.add(ev.evidence_id)
@@ -177,10 +246,26 @@ def _filter_authorized_context_bundle(
                 allowed_owner_user_id=allowed_owner_user_id,
                 enforce_upload_ownership=enforce_upload_ownership,
             ):
-                blocked += 1
+                blocked_uploads += 1
+                continue
+        elif ref.source_type == "platform_knowledge_base":
+            matched_ev = ev_by_id.get(ref.evidence_id)
+            if matched_ev is not None:
+                if ref.evidence_id not in kept_eids:
+                    continue
+            elif not _is_internops_evidence_authorized(
+                None,
+                ref=ref,
+                exclude_private_internops=exclude_private_internops,
+            ):
+                blocked_internops += 1
                 continue
         kept_cits.append(ref)
 
+    blocked = blocked_uploads + blocked_internops
+    if out_blocked is not None:
+        out_blocked["uploads"] = blocked_uploads
+        out_blocked["internops"] = blocked_internops
     if blocked == 0:
         return context_bundle, 0
 
@@ -189,6 +274,13 @@ def _filter_authorized_context_bundle(
     for ev in kept_evidence:
         src_dist[ev.source_type] = src_dist.get(ev.source_type, 0) + 1
         qual_sum[ev.relevance_label] = qual_sum.get(ev.relevance_label, 0) + 1
+
+    if blocked_internops > 0 and blocked_uploads == 0:
+        deny_reason = "Authorization check blocked restricted authenticated InternOps evidence."
+    elif blocked_uploads > 0 and blocked_internops == 0:
+        deny_reason = "Authorization check blocked unauthorized uploaded document evidence."
+    else:
+        deny_reason = "Authorization check blocked unauthorized evidence."
 
     filtered = context_bundle.model_copy(
         update={
@@ -204,7 +296,7 @@ def _filter_authorized_context_bundle(
             ],
             "insufficient_evidence": context_bundle.insufficient_evidence or len(kept_evidence) == 0,
             "insufficient_reason": (
-                "Authorization check blocked unauthorized uploaded document evidence."
+                deny_reason
                 if len(kept_evidence) == 0
                 else context_bundle.insufficient_reason
             ),
@@ -239,11 +331,63 @@ def _build_retrieved_sources(context_bundle: ContextBundle) -> List[RetrievedSou
                 filename=ref.filename,
                 page_number=ref.page_number,
                 section=section,
-                source_url=ref.source_url,
+                source_url=(
+                    ref.source_url
+                    if ref.source_url is not None
+                    else (ctx_ev.source_url if ctx_ev is not None else None)
+                ),
                 verification_level=ref.verification_level,
                 route_only=ref.route_only,
                 interactions_pending=ref.interactions_pending,
                 limitations=list(ref.limitations),
+                hostname=(
+                    ref.hostname
+                    if ref.hostname is not None
+                    else (ctx_ev.hostname if ctx_ev is not None else None)
+                ),
+                published_at=(
+                    ref.published_at
+                    if ref.published_at is not None
+                    else (ctx_ev.published_at if ctx_ev is not None else None)
+                ),
+                retrieved_at=(
+                    ref.retrieved_at
+                    if ref.retrieved_at is not None
+                    else (ctx_ev.retrieved_at if ctx_ev is not None else None)
+                ),
+                cache_hit=(
+                    ref.cache_hit
+                    if ref.cache_hit is not None
+                    else (ctx_ev.cache_hit if ctx_ev is not None else None)
+                ),
+                freshness_status=(
+                    ref.freshness_status
+                    if ref.freshness_status is not None
+                    else (ctx_ev.freshness_status if ctx_ev is not None else None)
+                ),
+                freshness_score=(
+                    ref.freshness_score
+                    if ref.freshness_score is not None
+                    else (ctx_ev.freshness_score if ctx_ev is not None else None)
+                ),
+                authority_tier=(
+                    ref.authority_tier
+                    if ref.authority_tier is not None
+                    else (ctx_ev.authority_tier if ctx_ev is not None else None)
+                ),
+                validation_status=(
+                    ref.validation_status
+                    if ref.validation_status is not None
+                    else (ctx_ev.validation_status if ctx_ev is not None else None)
+                ),
+                supporting_sources=list(
+                    ref.supporting_sources
+                    or (ctx_ev.supporting_sources if ctx_ev is not None else ())
+                ),
+                supporting_evidence_refs=list(
+                    ref.supporting_evidence_refs
+                    or (ctx_ev.supporting_evidence_refs if ctx_ev is not None else ())
+                ),
                 relevance_label=ctx_ev.relevance_label if ctx_ev is not None else None,
                 relevance_score=ctx_ev.relevance_score if ctx_ev is not None else None,
                 original_similarity=ctx_ev.original_similarity if ctx_ev is not None else None,
@@ -269,11 +413,25 @@ def _build_retrieved_sources(context_bundle: ContextBundle) -> List[RetrievedSou
                 filename=ev.filename,
                 page_number=ev.page_number,
                 section=str(meta.get("section") or ""),
-                source_url=meta.get("source_url"),
+                source_url=(
+                    ev.source_url
+                    if ev.source_url is not None
+                    else meta.get("source_url")
+                ),
                 verification_level=meta.get("verification_level"),
                 route_only=ev.route_only,
                 interactions_pending=ev.interactions_pending,
                 limitations=list(ev.limitations),
+                hostname=ev.hostname,
+                published_at=ev.published_at,
+                retrieved_at=ev.retrieved_at,
+                cache_hit=ev.cache_hit,
+                freshness_status=ev.freshness_status,
+                freshness_score=ev.freshness_score,
+                authority_tier=ev.authority_tier,
+                validation_status=ev.validation_status,
+                supporting_sources=list(ev.supporting_sources),
+                supporting_evidence_refs=list(ev.supporting_evidence_refs),
                 relevance_label=ev.relevance_label,
                 relevance_score=ev.relevance_score,
                 original_similarity=ev.original_similarity,
@@ -339,6 +497,7 @@ class AnswerGenerator:
         query_analysis: Optional[QueryAnalysisResult] = None,
         auth_context: Optional[TrustedAuthContext] = None,
         enforce_upload_ownership: bool = False,
+        enforce_internops_auth: Optional[bool] = None,
         max_prompt_tokens: Optional[int] = None,
         max_answer_tokens: Optional[int] = None,
     ) -> AnswerGenerationResult:
@@ -431,7 +590,7 @@ class AnswerGenerator:
                 latency_ms=round((time.perf_counter() - t0) * 1000.0, 2),
             )
 
-        has_auth_error = any(e.code in ("MISSING_AUTH_CONTEXT", "UNAUTHORIZED_DOCUMENT") for e in errors)
+        has_auth_error = any(e.category == "auth" or e.code in AUTH_DENIAL_ERROR_CODES for e in errors)
         allowed_owner_user_id: Optional[str] = None
         if auth_context is not None:
             try:
@@ -448,21 +607,47 @@ class AnswerGenerator:
                     )
                 )
 
-        context_bundle, blocked_uploads = _filter_authorized_context_bundle(
+        effective_enforce_internops = (
+            enforce_upload_ownership
+            if enforce_internops_auth is None
+            else bool(enforce_internops_auth)
+        )
+        exclude_private_internops = has_auth_error or (
+            effective_enforce_internops and allowed_owner_user_id is None
+        )
+        blocked_counts: Dict[str, int] = {}
+        context_bundle, blocked_total = _filter_authorized_context_bundle(
             context_bundle,
             exclude_uploaded=has_auth_error,
             allowed_owner_user_id=allowed_owner_user_id,
             enforce_upload_ownership=enforce_upload_ownership,
+            exclude_private_internops=exclude_private_internops,
+            out_blocked=blocked_counts,
         )
-        if blocked_uploads > 0:
+        blocked_uploads = blocked_counts.get("uploads", 0)
+        blocked_internops = blocked_counts.get("internops", 0)
+        if blocked_total > 0:
             has_auth_error = True
-            if not any(e.code in ("MISSING_AUTH_CONTEXT", "UNAUTHORIZED_DOCUMENT") for e in errors):
+            if blocked_uploads > 0 and not any(
+                e.code in ("MISSING_AUTH_CONTEXT", "UNAUTHORIZED_DOCUMENT") for e in errors
+            ):
                 errors.append(
                     GenerationErrorDetail(
                         code="UNAUTHORIZED_DOCUMENT",
                         stage="validation",
                         category="auth",
                         message="Unauthorized uploaded document evidence blocked by fail-closed ownership enforcement.",
+                    )
+                )
+            if blocked_internops > 0 and not any(
+                e.code in ("MISSING_AUTH_CONTEXT", "UNAUTHORIZED_INTERNOPS", "AUTH_REQUIRED") for e in errors
+            ):
+                errors.append(
+                    GenerationErrorDetail(
+                        code="UNAUTHORIZED_INTERNOPS",
+                        stage="validation",
+                        category="auth",
+                        message="Restricted InternOps evidence requires verified authentication context.",
                     )
                 )
 
@@ -515,10 +700,23 @@ class AnswerGenerator:
                 or "No verified evidence was retrieved or retained to answer this question."
             )
             if has_auth_error:
-                ans = (
-                    "I cannot access the requested uploaded documents because verified authorization "
-                    "is required, and no confirmed answer can be generated."
+                internops_denied = blocked_internops > 0 or (
+                    blocked_uploads == 0
+                    and (
+                        any(e.code == "UNAUTHORIZED_INTERNOPS" for e in errors)
+                        or context_bundle.retrieval_scope == "platform_knowledge_base"
+                    )
                 )
+                if internops_denied:
+                    ans = (
+                        "I cannot access the requested authenticated InternOps information because "
+                        "verified authorization is required, and no confirmed answer can be generated."
+                    )
+                else:
+                    ans = (
+                        "I cannot access the requested uploaded documents because verified authorization "
+                        "is required, and no confirmed answer can be generated."
+                    )
             else:
                 ans = (
                     "I cannot confirm this from the available verified documentation or uploaded "
@@ -621,6 +819,7 @@ class AnswerGenerator:
                     context_bundle=context_bundle,
                     included_citation_ids=built_prompt.included_citation_ids,
                     extra_secrets=secrets,
+                    allow_private_internops=not exclude_private_internops,
                 )
             )
         except ValueError as schema_exc:

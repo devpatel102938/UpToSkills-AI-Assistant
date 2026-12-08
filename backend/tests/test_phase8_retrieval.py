@@ -232,11 +232,16 @@ def test_empirical_cosine_distance_matches_similarity_formula(isolated_env):
     hit = res.uploaded_document_results[0]
     assert hit.similarity == pytest.approx(round(max(0.0, 1.0 - hit.distance), 4), abs=1e-4)
 
-    # Same empirical relationship verified on seeded KB collection
-    kb_res = engine.retrieve("Where can I find my assigned tasks in InternOps?")
+    # Same empirical relationship verified on seeded KB collection (authorized private InternOps + unauth fail-closed check)
+    kb_res = engine.retrieve("Where can I find my assigned tasks in InternOps?", auth_context=alice)
     assert kb_res.retrieval_success is True
     kb_hit = kb_res.platform_results[0]
     assert kb_hit.similarity == pytest.approx(round(max(0.0, 1.0 - kb_hit.distance), 4), abs=1e-4)
+
+    unauth_kb_res = engine.retrieve("Where can I find my assigned tasks in InternOps?")
+    assert unauth_kb_res.retrieval_success is False
+    assert unauth_kb_res.platform_results == []
+    assert any(err.code == "MISSING_AUTH_CONTEXT" for err in unauth_kb_res.errors)
 
 
 # ======================================================================
@@ -404,13 +409,19 @@ def test_platform_kb_retrieval_domains_transitions_comparisons_and_route_only(is
     assert any(h.record_id == "INTERNOPS-TASKS-001" for h in r_tasks.platform_results)
     assert all(h.product_key == "internops" for h in r_tasks.platform_results)
 
-    # Route-only record keeps route_only=True & verification boundaries intact
-    r_att = engine.retrieve("What does the InternOps attendance page document?")
+    # Route-only record keeps route_only=True & verification boundaries intact when authorized
+    r_att = engine.retrieve("What does the InternOps attendance page document?", auth_context=alice)
     assert r_att.retrieval_success is True
     att_hits = [h for h in r_att.platform_results if h.record_id == "INTERNOPS-ATTENDANCE-001"]
     assert att_hits
     assert att_hits[0].route_only is True
     assert "INTERNOPS-ATTENDANCE-001" in r_att.route_only_records
+
+    # Unauthenticated private InternOps attendance query fails closed
+    r_att_unauth = engine.retrieve("What does the InternOps attendance page document?")
+    assert r_att_unauth.retrieval_success is False
+    assert r_att_unauth.platform_results == []
+    assert any(err.code == "MISSING_AUTH_CONTEXT" for err in r_att_unauth.errors)
 
     # Student Application retrieval strictly filters to student_app & preserves interactions_pending
     r_student = engine.retrieve("What filters are visible on My Internships?")
@@ -440,14 +451,20 @@ def test_platform_kb_retrieval_domains_transitions_comparisons_and_route_only(is
     assert "UPT-DISCOVER-001" in trans_ids
     assert "INTERNOPS-PORTAL-001" in trans_ids
 
-    # Cross-product comparison preserves both products' dashboard records
-    r_comp = engine.retrieve("Compare Student Dashboard and InternOps Dashboard")
+    # Cross-product comparison preserves both products' dashboard records when authorized
+    r_comp = engine.retrieve("Compare Student Dashboard and InternOps Dashboard", auth_context=alice)
     assert r_comp.retrieval_success is True
     assert r_comp.needs_clarification is False
     assert r_comp.relation_kind == "cross_product_comparison"
     comp_ids = {h.record_id for h in r_comp.platform_results}
     assert "UPT-STUDENT-DASHBOARD-001" in comp_ids
     assert "INTERNOPS-DASHBOARD-001" in comp_ids
+
+    # Unauthenticated comparison retains public Student Dashboard and suppresses private InternOps Dashboard
+    r_comp_unauth = engine.retrieve("Compare Student Dashboard and InternOps Dashboard")
+    comp_unauth_ids = {h.record_id for h in r_comp_unauth.platform_results}
+    assert "UPT-STUDENT-DASHBOARD-001" in comp_unauth_ids
+    assert "INTERNOPS-DASHBOARD-001" not in comp_unauth_ids
 
     # Unresolved Phase 7 ambiguity MUST NOT execute unrestricted retrieval
     r_ambig = engine.retrieve("My dashboard is not loading.")
@@ -692,8 +709,13 @@ def test_def02_section_aware_ranking_and_legacy_fallback(tmp_path: Path, shared_
         for h in r_dash.platform_results
     )
 
-    # 2. InternOps task navigation query
-    r_tasks = engine.retrieve("Where can I find my assigned tasks in InternOps?", top_k=5)
+    # 2. InternOps task navigation query (authorized user)
+    alice_def02 = TestingAuthProvider().authenticate(user_id="alice_def02", session_id="s_def02")
+    r_tasks = engine.retrieve(
+        "Where can I find my assigned tasks in InternOps?",
+        auth_context=alice_def02,
+        top_k=5,
+    )
     assert r_tasks.platform_results[0].record_id == "INTERNOPS-TASKS-001"
     assert r_tasks.platform_results[0].section_type in ("observations", "overview")
 
@@ -704,9 +726,10 @@ def test_def02_section_aware_ranking_and_legacy_fallback(tmp_path: Path, shared_
     assert "UPT-DISCOVER-001" in apply_ids
     assert all(h.section_type in ("observations", "overview") for h in r_apply.platform_results)
 
-    # 4. Query where verification limitations ARE requested -> verification/notes surface cleanly
+    # 4. Query where verification limitations ARE requested -> verification/notes surface cleanly (authorized)
     r_limits = engine.retrieve(
         "What is documented on the InternOps attendance page and its verification limitations?",
+        auth_context=alice_def02,
         top_k=5,
     )
     assert any(h.section_type in ("verification", "notes") for h in r_limits.platform_results)
@@ -892,47 +915,66 @@ def test_stage4b_multi_record_full_kb_coverage_and_phase9_safety(tmp_path: Path,
         metadata_manager=MetadataManager(db_path=tmp_path / "full_kb_meta.db"),
     )
     evaluator = EvidenceEvaluator(enable_llm_evaluation=False)
+    alice_full = TestingAuthProvider().authenticate(user_id="alice_full_kb", session_id="s_full_kb")
 
     expectations = [
         (
             "How many guides and answers are in the Help Center Hub, and how can users contact UpToSkills Support?",
             {"UPT-SUPPORT-HUB-001", "UPT-SUPPORT-002"},
+            None,
         ),
         (
             "Compare the public UpToSkills website navigation with the authenticated InternOps Portal workspace.",
             {"INTERNOPS-PORTAL-001", "UPT-HOME-001", "INTERNOPS-DASHBOARD-001"},
+            alice_full,
         ),
         (
             "Compare Free/Rookie and Early Bird Pro benefits across AI Interviews, AI Resume Builder limits, and Arena access.",
             {"UPT-DISCOVER-004", "UPT-DISCOVER-005", "UPT-ARENA-001"},
+            None,
         ),
         (
             "How do Intern with UptoSkills, Jobflow Interns tab, and Student Dashboard My Internships serve different stages of finding and tracking internships?",
             {"UPT-DISCOVER-001", "UPT-JOBFLOW-001", "UPT-STUDENT-INTERNSHIPS-001"},
+            None,
         ),
     ]
-    for query, required_ids in expectations:
+    for query, required_ids, auth_ctx in expectations:
         ret = engine.retrieve(
-            RetrievalRequest(query=query, requested_scope="platform_knowledge_base", top_k=5)
+            RetrievalRequest(query=query, requested_scope="platform_knowledge_base", top_k=5),
+            auth_context=auth_ctx,
         )
         assert ret.retrieval_success is True
         retrieved_ids = {hit.record_id for hit in ret.platform_results}
         assert required_ids <= retrieved_ids, f"Missing {required_ids - retrieved_ids} for {query}"
         # Citation provenance matches chunks accurately and Phase 9 yields zero false conflicts
         assert all(hit.chunk_id.startswith(hit.record_id) for hit in ret.platform_results)
-        eval_res = evaluator.evaluate(ret)
+        eval_res = evaluator.evaluate(ret, auth_context=auth_ctx)
         assert eval_res.contradiction_pairs == []
 
-    # High-relevance single-record lookup retains multiple substantive chunks and avoids distractors
+    # High-relevance single-record lookup retains multiple substantive chunks and avoids distractors (authorized)
     df03 = engine.retrieve(
+        RetrievalRequest(
+            query="What are the three subtabs inside InternOps Tasks?",
+            requested_scope="platform_knowledge_base",
+            top_k=5,
+        ),
+        auth_context=alice_full,
+    )
+    assert df03.platform_results[0].record_id == "INTERNOPS-TASKS-001"
+    assert sum(1 for h in df03.platform_results if h.record_id == "INTERNOPS-TASKS-001") >= 2
+
+    # Unauthenticated single-record lookup on private InternOps Tasks fails closed
+    df03_unauth = engine.retrieve(
         RetrievalRequest(
             query="What are the three subtabs inside InternOps Tasks?",
             requested_scope="platform_knowledge_base",
             top_k=5,
         )
     )
-    assert df03.platform_results[0].record_id == "INTERNOPS-TASKS-001"
-    assert sum(1 for h in df03.platform_results if h.record_id == "INTERNOPS-TASKS-001") >= 2
+    assert df03_unauth.retrieval_success is False
+    assert df03_unauth.platform_results == []
+    assert any(err.code == "MISSING_AUTH_CONTEXT" for err in df03_unauth.errors)
 
 
 def test_stage4b_checkpoint_e_weak_candidate_rejection_and_legitimate_retention(

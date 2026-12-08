@@ -171,7 +171,7 @@ def test_streamlit_app_startup_chat_submission_citations_and_clear_chat():
     # Verify normal chat display renders ONLY clean answer + Resource title (no internal IDs, badges, JSON, or telemetry)
     md_text = "\n".join(m.value for m in at.markdown)
     assert "InternOps Tasks tracks assigned tasks across Task Board, Daily Activity, and Task History." in md_text
-    assert "Resource: Tasks — Task Workspace — UpToSkills" in md_text
+    assert "Resource: Tasks — Task Workspace — InternOps" in md_text
     assert "I cannot confirm this from available curated UpToSkills docs." in md_text
     assert "[C1]" not in md_text
     assert "INTERNOPS-TASKS-001" not in md_text
@@ -275,7 +275,7 @@ def test_local_adapter_real_kb_orchestration_fail_closed_auth_and_error_redactio
                     provider_options={
                         "mock_handler": lambda req, s: json.dumps(
                             {
-                                "answer": "You can view assigned tasks inside the InternOps Tasks workspace [C1].",
+                                "answer": "You can explore internships on the public UpToSkills Discover Internships page [C1].",
                                 "cited_ids": ["C1"],
                                 "limitations": [],
                                 "unverified_aspects": [],
@@ -295,15 +295,15 @@ def test_local_adapter_real_kb_orchestration_fail_closed_auth_and_error_redactio
     )
     adapter = LocalAssistantAdapter(orchestrator=orch)
 
-    # 1. Platform KB question succeeds with grounded answer & formatted citation
+    # 1. Public platform KB question succeeds with grounded answer & formatted citation
     ok_res = adapter.ask(
-        AssistantQuery(query="Where can I find my assigned tasks in InternOps?", requested_scope="platform_knowledge_base")
+        AssistantQuery(query="How do I discover internships on UpToSkills?", requested_scope="platform_knowledge_base")
     )
     assert ok_res.success is True
     assert ok_res.grounded is True
     assert len(ok_res.citations) >= 1
     cit_fields = format_citation_fields(ok_res.citations[0])
-    assert cit_fields["Source ID"] == "INTERNOPS-TASKS-001"
+    assert cit_fields["Source ID"] == "UPT-DISCOVER-001"
     if ok_res.citations[0].source_url is not None:
         assert cit_fields["Source URL"] == ok_res.citations[0].source_url
     else:
@@ -312,6 +312,16 @@ def test_local_adapter_real_kb_orchestration_fail_closed_auth_and_error_redactio
         MockAssistantAdapter().ask(AssistantQuery(query="hi")).citations[0]
     )
     assert resolve_display_status(ok_res)[0] in ("Answered", "Answered with limitations")
+
+    # 1b. Unauthenticated private InternOps query fails closed cleanly without leaking private links or evidence
+    internops_denied = adapter.ask(
+        AssistantQuery(query="Where can I find my assigned tasks in InternOps?", requested_scope="platform_knowledge_base")
+    )
+    assert internops_denied.citations == []
+    assert internops_denied.retrieved_sources == []
+    assert any(err.code == "MISSING_AUTH_CONTEXT" for err in internops_denied.errors)
+    assert format_resource_line(internops_denied) == ""
+    assert resolve_display_status(internops_denied) == ("Authentication denied", "error")
 
     # 2. Out-of-domain query handled safely
     ood_res = adapter.ask(
@@ -365,12 +375,12 @@ def test_local_adapter_real_kb_orchestration_fail_closed_auth_and_error_redactio
         answer_generator=AnswerGenerator(llm_router=failing_router),
     )
     fail_res = LocalAssistantAdapter(orchestrator=failing_orch).ask(
-        AssistantQuery(query="Where can I find assigned tasks in InternOps?", requested_scope="platform_knowledge_base")
+        AssistantQuery(query="How do I discover internships on UpToSkills?", requested_scope="platform_knowledge_base")
     )
     assert fail_res.response_status == "generation_failed"
     assert fail_res.citations == []
     assert len(fail_res.retrieved_sources) >= 1
-    assert fail_res.retrieved_sources[0].source_id == "INTERNOPS-TASKS-001"
+    assert fail_res.retrieved_sources[0].source_id == "UPT-DISCOVER-001"
     assert "secret-plan" not in json.dumps(fail_res.model_dump()).lower()
     assert resolve_display_status(fail_res) == ("Generation failed", "error")
     assert "secret-glm-key-never-expose-9999" not in json.dumps(fail_res.model_dump())
@@ -401,13 +411,13 @@ def test_local_adapter_real_kb_orchestration_fail_closed_auth_and_error_redactio
     at_fail = AppTest.from_file(str(APP_PATH))
     at_fail.session_state["_qa_test_client_override"] = _FailWithSourcesClient()
     at_fail.run()
-    at_fail.chat_input[0].set_value("Where can I find assigned tasks in InternOps?").run()
+    at_fail.chat_input[0].set_value("How do I discover internships on UpToSkills?").run()
     assert len(at_fail.exception) == 0
     fail_md = "\n".join(m.value for m in at_fail.markdown)
     assert "Answer generation is currently unavailable" in fail_md
     assert "Verified retrieved source references remain preserved below" not in fail_md
     assert "Resource:" not in fail_md
-    assert "INTERNOPS-TASKS-001" not in fail_md
+    assert "UPT-DISCOVER-001" not in fail_md
     assert len(at_fail.json) == 0
     fail_expanders = [e.label for e in at_fail.expander]
     assert not any("Verified Answer Citations" in lbl for lbl in fail_expanders)
@@ -442,7 +452,89 @@ def test_clean_answer_and_resource_line_formatting_and_abstention_safety():
     )
     assert format_resource_line(arena_res) == "Resource: Arena — UpToSkills"
 
-    # 2. Multi-document capping (max 3 deduplicated titles on one line), never inventing missing titles
+    # 1b. Clickable verified source_url rendering for UpToSkills and InternOps + max 2 capping
+    clickable_duo = AssistantResponse(
+        query="Where can I find monthly winners and their rewards?",
+        answer="Elite Pro members compete on the Monthly leaderboard [C1], and winners appear on Global Hall of Fame [C2].",
+        response_status="answered",
+        grounded=True,
+        success=True,
+        citations=[
+            {
+                "citation_id": "C1",
+                "source_id": "UPT-LEAGUES-003",
+                "title": "Elite Pro Rewards & Leaderboard",
+                "source_type": "platform_knowledge_base",
+                "source_url": "https://uptoskills.com/leagues/pro-rewards",
+            },
+            {
+                "citation_id": "C2",
+                "source_id": "UPT-LEAGUES-002",
+                "title": "Global Hall of Fame",
+                "source_type": "platform_knowledge_base",
+                "source_url": "https://uptoskills.com/leagues/hall-of-fame",
+            },
+            {
+                "citation_id": "C3",
+                "source_id": "UPT-LEAGUES-001",
+                "title": "Explore All Leagues",
+                "source_type": "platform_knowledge_base",
+                "source_url": "https://uptoskills.com/leagues/all",
+            },
+        ],
+    )
+    assert format_resource_line(clickable_duo) == (
+        "Resource: "
+        "[Elite Pro Rewards & Leaderboard](https://uptoskills.com/leagues/pro-rewards), "
+        "[Global Hall of Fame](https://uptoskills.com/leagues/hall-of-fame) — UpToSkills"
+    )
+
+    internops_res = AssistantResponse(
+        query="Where do I find assigned tasks in InternOps?",
+        answer="Open the Tasks workspace in InternOps.",
+        response_status="answered",
+        grounded=True,
+        success=True,
+        citations=[
+            {
+                "citation_id": "C1",
+                "source_id": "INTERNOPS-TASKS-001",
+                "title": "Tasks — Task Workspace",
+                "source_type": "platform_knowledge_base",
+                "source_url": "https://internops.uptoskills.com/tasks",
+            }
+        ],
+    )
+    assert format_resource_line(internops_res) == (
+        "Resource: [Tasks — Task Workspace](https://internops.uptoskills.com/tasks) — InternOps"
+    )
+
+    # 1c. Unsafe URL schemes or malformed markdown URLs must NEVER render clickable links
+    for bad_url in (
+        "javascript:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "file:///C:/secret.txt",
+        "https://uptoskills.com/arena) [evil](https://evil.test",
+    ):
+        unsafe_res = AssistantResponse(
+            query="Where is Notifications?",
+            answer="Open Notifications from the navbar.",
+            response_status="answered",
+            grounded=True,
+            success=True,
+            citations=[
+                {
+                    "citation_id": "C1",
+                    "source_id": "UPT-NOTIFICATIONS-001",
+                    "title": "Homepage Notifications Panel",
+                    "source_type": "platform_knowledge_base",
+                    "source_url": bad_url,
+                }
+            ],
+        )
+        assert format_resource_line(unsafe_res) == "Resource: Homepage Notifications Panel — UpToSkills"
+
+    # 2. Multi-document capping (max 2 deduplicated titles on one line), never inventing missing titles
     multi_res = AssistantResponse(
         query="Compare modules",
         answer="Multiple modules documented [C1, C2] plus [UPT-JOBFLOW-001].",
@@ -459,22 +551,63 @@ def test_clean_answer_and_resource_line_formatting_and_abstention_safety():
         ],
     )
     assert format_display_answer(multi_res) == "Multiple modules documented plus."
-    assert format_resource_line(multi_res) == "Resource: Arena, Global Hall of Fame, Explore All Leagues — UpToSkills"
+    assert format_resource_line(multi_res) == "Resource: Arena, Global Hall of Fame — UpToSkills"
 
-    # 3. Insufficient evidence keeps safe abstention message and surfaces relevant retrieved title when available
+    # 3. Insufficient evidence with empty citations keeps safe abstention WITHOUT emitting unrelated links
     abst_with_source = AssistantResponse(
-        query="What documents are on Student Onboarding?",
-        answer="I cannot confirm the document checklist from available documentation.",
+        query="What is the reward for becoming CTO?",
+        answer="Current curated documentation does not confirm a CTO role or reward.",
         response_status="insufficient_evidence",
         grounded=False,
         success=True,
         citations=[],
         retrieved_sources=[
-            {"citation_id": "C1", "source_id": "UPT-STUDENT-ONBOARDING-001", "title": "Student Onboarding", "source_type": "platform_knowledge_base"}
+            {
+                "citation_id": "C1",
+                "source_id": "UPT-LEAGUES-001",
+                "title": "Explore All Leagues",
+                "source_type": "platform_knowledge_base",
+                "source_url": "https://uptoskills.com/leagues/all",
+            }
         ],
     )
-    assert format_display_answer(abst_with_source) == "I cannot confirm the document checklist from available documentation."
-    assert format_resource_line(abst_with_source) == "Resource: Student Onboarding — UpToSkills"
+    assert format_display_answer(abst_with_source) == "Current curated documentation does not confirm a CTO role or reward."
+    assert format_resource_line(abst_with_source) == ""
+
+    # 3b. Partial knowledge (Case B) preserves cited resource link alongside honest partial limitation
+    partial_res = AssistantResponse(
+        query="How do I redeem Aura or XP rewards?",
+        answer=(
+            "You can earn daily XP and Aura in Arena [C1] and view Aura Rewards / Quests in Student Dashboard [C2], "
+            "but exact Aura redemption options are not confirmed in the current documentation."
+        ),
+        response_status="answered_with_limitations",
+        grounded=True,
+        success=True,
+        citations=[
+            {
+                "citation_id": "C1",
+                "source_id": "UPT-ARENA-001",
+                "title": "Arena",
+                "source_type": "platform_knowledge_base",
+                "source_url": "https://uptoskills.com/arena",
+            },
+            {
+                "citation_id": "C2",
+                "source_id": "UPT-STUDENT-AURA-QUESTS-001",
+                "title": "Student Dashboard — Aura Rewards / Quests",
+                "source_type": "platform_knowledge_base",
+                "source_url": "https://uptoskills.com/student-dashboard/aura/quests",
+            },
+        ],
+    )
+    assert "[C1]" not in format_display_answer(partial_res)
+    assert "[C2]" not in format_display_answer(partial_res)
+    assert format_resource_line(partial_res) == (
+        "Resource: "
+        "[Arena](https://uptoskills.com/arena), "
+        "[Student Dashboard — Aura Rewards / Quests](https://uptoskills.com/student-dashboard/aura/quests) — UpToSkills"
+    )
 
     # 4. Upload auth denial must NEVER surface retrieved titles
     assert format_resource_line(AssistantResponse(
@@ -487,12 +620,14 @@ def test_clean_answer_and_resource_line_formatting_and_abstention_safety():
         errors=[{"code": "MISSING_AUTH_CONTEXT", "stage": "auth_gate", "category": "auth", "message": "Denied"}],
     )) == ""
 
-    # 5. Render Arena case through actual Streamlit AppTest without extra UI elements
+    # 5. Render Arena + clickable resource URL cases through actual Streamlit AppTest without extra UI elements
     class _ArenaClient(AssistantClient):
         def get_status(self) -> BackendStatusSnapshot:
             return BackendStatusSnapshot(adapter_mode="local", backend_available=True)
 
         def ask(self, request: AssistantQuery) -> AssistantResponse:
+            if "monthly winners" in request.query.lower():
+                return clickable_duo
             return arena_res
 
     at_arena = AppTest.from_file(str(APP_PATH))
@@ -506,3 +641,166 @@ def test_clean_answer_and_resource_line_formatting_and_abstention_safety():
     assert "UPT-ARENA-001" not in "\n".join(md_vals)
     assert len(at_arena.json) == 0
     assert len(at_arena.code) == 0
+
+    at_arena.chat_input[0].set_value("Where can I find monthly winners and their rewards?").run()
+    assert len(at_arena.exception) == 0
+    md_vals_2 = [m.value for m in at_arena.markdown]
+    assert (
+        "Resource: "
+        "[Elite Pro Rewards & Leaderboard](https://uptoskills.com/leagues/pro-rewards), "
+        "[Global Hall of Fame](https://uptoskills.com/leagues/hall-of-fame) — UpToSkills"
+    ) in md_vals_2
+
+
+def test_lazy_startup_defers_backend_init_until_first_query_and_reuses_cache():
+    import prototype.assistant_qa.app as qa_app
+
+    # 1. LocalAssistantAdapter with default prewarm_embeddings=False defers heavy init cleanly
+    lazy_adapter = LocalAssistantAdapter()
+    assert lazy_adapter.is_ready() is False
+    status_snap = lazy_adapter.get_status()
+    assert status_snap.backend_available is True
+    assert len(status_snap.slots) == 4
+    # Still NOT initialized after sidebar status lookup
+    assert lazy_adapter.is_ready() is False
+
+    # 2. AppTest startup & reruns do not initialize backend until first real query runs
+    events = {"ensure_ready": 0, "ask": 0, "get_status": 0}
+
+    class _LazySpyClient(AssistantClient):
+        def __init__(self) -> None:
+            self._ready = False
+
+        def is_ready(self) -> bool:
+            return self._ready
+
+        def ensure_ready(self) -> dict:
+            events["ensure_ready"] += 1
+            self._ready = True
+            return {"ready": True, "cached": False}
+
+        def get_status(self) -> BackendStatusSnapshot:
+            events["get_status"] += 1
+            return BackendStatusSnapshot(adapter_mode="local", backend_available=True)
+
+        def ask(self, request: AssistantQuery) -> AssistantResponse:
+            events["ask"] += 1
+            return AssistantResponse(
+                query=request.query,
+                answer="Arena hosts interactive coding challenges.",
+                response_status="answered",
+                grounded=True,
+                success=True,
+                citations=[
+                    {
+                        "citation_id": "C1",
+                        "source_id": "UPT-ARENA-001",
+                        "title": "Arena",
+                        "source_type": "platform_knowledge_base",
+                    }
+                ],
+            )
+
+    spy = _LazySpyClient()
+    at = AppTest.from_file(str(APP_PATH))
+    at.session_state["_qa_test_client_override"] = spy
+    at.run()
+    assert len(at.exception) == 0
+    assert events["ensure_ready"] == 0
+    assert events["ask"] == 0
+    assert events["get_status"] >= 1
+    assert "UpToSkills AI Assistant" in [t.value for t in at.title]
+
+    # Rerun without submitting query (e.g., slider change): still lazy!
+    at.slider(key="qa_top_k").set_value(3).run()
+    assert len(at.exception) == 0
+    assert events["ensure_ready"] == 0
+    assert events["ask"] == 0
+
+    # First query initializes exactly once; second query reuses initialized state
+    at.chat_input[0].set_value("How can I participate in Arena?").run()
+    assert events["ensure_ready"] == 1
+    assert events["ask"] == 1
+    at.chat_input[0].set_value("Where do I see InternOps Tasks?").run()
+    assert events["ensure_ready"] == 1
+    assert events["ask"] == 2
+
+    # 3. Real _get_cached_local_client in app.py creates a lazy non-prewarmed LocalAssistantAdapter
+    qa_app._get_cached_local_client.clear()
+    cached_a = qa_app._get_cached_local_client()
+    cached_b = qa_app._get_cached_local_client()
+    assert cached_a is cached_b
+    assert cached_a.is_ready() is False
+
+    # 4. ensure_ready() failure redacts any accidental bearer token from error message
+    failing_real_adapter = LocalAssistantAdapter()
+    failing_real_adapter._get_orchestrator = lambda: (_ for _ in ()).throw(
+        RuntimeError("init boom Bearer sk-or-v1-neverexposeinit999")
+    )
+    with pytest.raises(RuntimeError) as exc_init:
+        failing_real_adapter.ensure_ready()
+    assert "sk-or-v1-neverexposeinit999" not in str(exc_init.value)
+    assert failing_real_adapter.is_ready() is False
+
+
+def test_init_failure_preserves_dashboard_and_recovers_on_retry():
+    should_fail = {"flag": True}
+
+    class _FailingInitClient(AssistantClient):
+        def __init__(self) -> None:
+            self._ready = False
+
+        def is_ready(self) -> bool:
+            return self._ready
+
+        def ensure_ready(self) -> dict:
+            if should_fail["flag"]:
+                raise RuntimeError("ChromaDB unavailable (Bearer sk-or-v1-initsecret123)")
+            self._ready = True
+            return {"ready": True}
+
+        def get_status(self) -> BackendStatusSnapshot:
+            return BackendStatusSnapshot(adapter_mode="local", backend_available=True)
+
+        def ask(self, request: AssistantQuery) -> AssistantResponse:
+            return AssistantResponse(
+                query=request.query,
+                answer="Visit Arena to join challenges.",
+                response_status="answered",
+                grounded=True,
+                success=True,
+                citations=[
+                    {
+                        "citation_id": "C1",
+                        "source_id": "UPT-ARENA-001",
+                        "title": "Arena",
+                        "source_type": "platform_knowledge_base",
+                    }
+                ],
+            )
+
+    at = AppTest.from_file(str(APP_PATH))
+    at.session_state["_qa_test_client_override"] = _FailingInitClient()
+    at.run()
+    assert len(at.exception) == 0
+
+    # First query hits initialization failure -> displays readable error without crashing
+    at.chat_input[0].set_value("How can I participate in Arena?").run()
+    assert len(at.exception) == 0
+    assert len(at.error) >= 1
+    err_text = "\n".join(e.value for e in at.error)
+    assert "ChromaDB unavailable" in err_text
+    assert "UpToSkills AI Assistant" in [t.value for t in at.title]
+    assert at.session_state["qa_messages"] == []
+
+    # Click Retry Initialization -> clears error cleanly on first click; next query succeeds
+    should_fail["flag"] = False
+    at.button(key="chat_retry_local_init").click().run()
+    assert len(at.exception) == 0
+    assert len(at.error) == 0
+
+    at.chat_input[0].set_value("How can I participate in Arena?").run()
+    assert len(at.exception) == 0
+    assert len(at.error) == 0
+    assert len(at.session_state["qa_messages"]) == 1
+    assert "Resource: Arena — UpToSkills" in "\n".join(m.value for m in at.markdown)

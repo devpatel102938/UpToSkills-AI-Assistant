@@ -53,10 +53,22 @@ from prototype.assistant_qa.response_formatter import (
 )
 
 
-@st.cache_resource
+@st.cache_resource(show_spinner=False)
 def _get_cached_local_client() -> AssistantClient:
-    """Initializes, prewarms once, and reuses the in-process local RAG adapter."""
-    return LocalAssistantAdapter(prewarm_embeddings=True)
+    """
+    Creates and caches the lightweight lazy local RAG adapter across reruns without
+    loading embeddings, PyTorch, or ChromaDB during initial dashboard startup.
+    """
+    return LocalAssistantAdapter(prewarm_embeddings=False)
+
+
+def _reset_local_client_cache() -> None:
+    """Clears cached local adapter state and stored initialization errors for retry."""
+    st.session_state.pop("_qa_local_init_error", None)
+    try:
+        _get_cached_local_client.clear()
+    except Exception:
+        pass
 
 
 def _resolve_client(adapter_choice: str, http_url: str) -> AssistantClient:
@@ -143,8 +155,21 @@ def _render_sidebar(default_mode: str) -> tuple[str, str, str, int, Optional[Bac
             for scope_name, reason in DISABLED_SCOPE_REASONS.items():
                 st.markdown(f"- **`{scope_name}`:** {reason}")
 
-        client = _resolve_client(adapter_choice, http_url)
-        status_snapshot = client.get_status()
+        client: Optional[AssistantClient] = None
+        try:
+            client = _resolve_client(adapter_choice, http_url)
+            status_snapshot = client.get_status()
+            if adapter_choice != "local":
+                st.session_state.pop("_qa_local_init_error", None)
+        except Exception as exc:
+            err_msg = f"Failed to initialize {adapter_choice} backend client: {type(exc).__name__}: {exc}"
+            if adapter_choice == "local":
+                st.session_state["_qa_local_init_error"] = err_msg
+            status_snapshot = BackendStatusSnapshot(
+                adapter_mode=adapter_choice,  # type: ignore[arg-type]
+                backend_available=False,
+                warnings=[err_msg],
+            )
 
         st.markdown("---")
         st.subheader("Provider Configuration Status")
@@ -198,6 +223,14 @@ def render_app() -> None:
     if adapter_choice == "mock":
         st.warning("MOCK MODE is active — outputs are simulated UI previews, not real LLM answers.")
 
+    if adapter_choice == "local" and st.session_state.get("_qa_local_init_error"):
+        st.error(st.session_state["_qa_local_init_error"])
+        st.button(
+            "Retry Initialization",
+            key="retry_local_init",
+            on_click=_reset_local_client_cache,
+        )
+
     st.caption(
         "Session History Notice: Displayed messages remain strictly in local Streamlit session state. "
         "The RAG pipeline evaluates each question independently without backend conversation memory."
@@ -233,24 +266,44 @@ def render_app() -> None:
         with st.chat_message("user"):
             st.markdown(clean_q)
 
+        response: Optional[AssistantResponse] = None
+        init_failed_msg: Optional[str] = None
         with st.chat_message("assistant"):
-            client = _resolve_client(adapter_choice, http_url)
-            with st.spinner("Retrieving curated evidence and generating grounded answer..."):
-                response = client.ask(
-                    AssistantQuery(
-                        query=clean_q,
-                        requested_scope=selected_scope,  # type: ignore[arg-type]
-                        top_k=top_k,
+            try:
+                client = _resolve_client(adapter_choice, http_url)
+                if not client.is_ready():
+                    with st.spinner(
+                        "Initializing local RAG backend and loading embedding model (first query only)..."
+                    ):
+                        client.ensure_ready()
+                st.session_state.pop("_qa_local_init_error", None)
+                with st.spinner("Retrieving curated evidence and generating grounded answer..."):
+                    response = client.ask(
+                        AssistantQuery(
+                            query=clean_q,
+                            requested_scope=selected_scope,  # type: ignore[arg-type]
+                            top_k=top_k,
+                        )
                     )
+                _render_assistant_details(response, len(st.session_state["qa_messages"]))
+            except Exception as exc:
+                init_failed_msg = f"Local RAG assistant initialization failed: {exc}"
+                if adapter_choice == "local":
+                    st.session_state["_qa_local_init_error"] = init_failed_msg
+                st.error(init_failed_msg)
+                st.button(
+                    "Retry Initialization",
+                    key="chat_retry_local_init",
+                    on_click=_reset_local_client_cache,
                 )
-            _render_assistant_details(response, len(st.session_state["qa_messages"]))
 
-        st.session_state["qa_messages"].append(
-            {
-                "query": clean_q,
-                "response": response.model_dump(),
-            }
-        )
+        if response is not None and init_failed_msg is None:
+            st.session_state["qa_messages"].append(
+                {
+                    "query": clean_q,
+                    "response": response.model_dump(),
+                }
+            )
 
 
 render_app()

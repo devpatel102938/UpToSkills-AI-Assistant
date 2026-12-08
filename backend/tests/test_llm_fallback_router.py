@@ -702,7 +702,12 @@ def test_stage2b_def06_orchestrator_shares_router_health_across_eval_and_gen():
                     ]
                 }
             )
-        return json.dumps({"answer": "InternOps Tasks lists daily progress [C1].", "cited_ids": ["C1"]})
+        return json.dumps(
+            {
+                "answer": "Arena hosts coding challenges and daily practice activities [C1].",
+                "cited_ids": ["C1"],
+            }
+        )
 
     now_val = [100.0]
     cfg = _two_mock_slots(glm_handler=glm_rate_limited, gemini_handler=gem_handler, max_retries=0)
@@ -714,8 +719,8 @@ def test_stage2b_def06_orchestrator_shares_router_health_across_eval_and_gen():
             return QueryAnalysisResult(
                 original_query=str(q),
                 normalized_query=str(q),
-                domain="internops",
-                module="tasks",
+                domain="student_app",
+                module="arena",
                 intent="information",
                 confidence=0.9,
                 is_in_domain=True,
@@ -734,9 +739,9 @@ def test_stage2b_def06_orchestrator_shares_router_health_across_eval_and_gen():
                         rank=1,
                         collection="uptoskills_kb_v0_4",
                         chunk_id="k1",
-                        record_id="INTERNOPS-TASKS-001",
-                        title="InternOps Task Board",
-                        content="InternOps Task Board tracks daily activity and history.",
+                        record_id="UPT-ARENA-001",
+                        title="Arena",
+                        content="Arena hosts coding challenges and daily practice activities for students.",
                         similarity=0.88,
                         distance=0.12,
                     )
@@ -749,7 +754,7 @@ def test_stage2b_def06_orchestrator_shares_router_health_across_eval_and_gen():
         context_builder=ContextBuilder(),
         llm_router=shared_router,
     )
-    res = orch.run("What is InternOps Task Board?", use_llm_evaluation=True)
+    res = orch.run("What is Arena?", use_llm_evaluation=True)
     assert res.success is True
     assert res.generation_model == "gemini-3.8-flash"
     # Cooldown triggered by Phase 9 evaluation prevents Phase 10 generator from hitting Slot 1 again

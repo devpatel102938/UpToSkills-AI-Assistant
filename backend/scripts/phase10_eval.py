@@ -57,6 +57,7 @@ from backend.retrieval import (
     RetrievalRequest,
     RetrievalResult,
     SemanticRetrievalEngine,
+    TrustedAuthContext,
     UploadedChunkEvidence,
 )
 
@@ -112,6 +113,7 @@ def run_evaluation_suite(
     *,
     live: bool = False,
     work_dir: Optional[Path] = None,
+    auth_context: Optional[TrustedAuthContext] = None,
 ) -> Dict[str, Any]:
     """Executes all controlled Phase 10 benchmark cases and computes structured metrics."""
     ds_path = dataset_path or DEFAULT_EVAL_DATASET_PATH
@@ -240,14 +242,18 @@ def run_evaluation_suite(
                     uploaded_search_executed=True,
                     platform_search_executed=True,
                 )
-                ev_res = evaluator.evaluate(conflict_ret)
+                ev_res = evaluator.evaluate(conflict_ret, auth_context=auth_context)
                 ctx = builder.build(ev_res)
-                res: AnswerGenerationResult = generator.generate(ctx, evaluation_result=ev_res)
+                res: AnswerGenerationResult = generator.generate(
+                    ctx,
+                    evaluation_result=ev_res,
+                    auth_context=auth_context,
+                )
                 context_map_ids = {ref.source_id if hasattr(ref, "source_id") else (ref.record_id or ref.document_id or ref.chunk_id) for ref in ctx.citation_map}
             else:
                 # For platform eval cases, force platform scope explicitly so KB retrieval runs cleanly
                 req = RetrievalRequest(query=query, requested_scope="platform_knowledge_base", top_k=5)
-                res = orch.run(req)
+                res = orch.run(req, auth_context=auth_context)
                 # Separate context validity (retrieved sources) from expected-record precision
                 context_map_ids = {s.source_id for s in res.retrieved_sources if s.source_id}
                 if not context_map_ids:

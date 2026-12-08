@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import re
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from urllib.parse import urlsplit
 
 from backend.llm.exceptions import sanitize_error_text
+from backend.retrieval.auth import is_private_internops_evidence
 from backend.retrieval.phase9_models import CitationReference, ContextBundle, ContextEvidence
+from backend.retrieval.web_sources import LiveWebSecurityError, validate_official_url
 from backend.generation.models import ValidatedCitation
 
 _INLINE_BRACKET_GROUP_RE = re.compile(r"\[([^\[\]\r\n]{1,160})\]")
@@ -130,6 +133,57 @@ def deduplicate_limitations(messages: Sequence[str]) -> List[str]:
     return out
 
 
+def _has_trusted_citation_provenance(
+    ref: CitationReference,
+    *,
+    allow_private_internops: bool = True,
+    ctx_evidence: Optional[ContextEvidence] = None,
+) -> bool:
+    """
+    Fail-closed gate ensuring unverified URLs, mismatched hostnames, dangerous schemes,
+    invalid_provenance, or unauthorized private InternOps entries can never be promoted into `ValidatedCitation`.
+    Relative platform routes remain allowed for authorized or public KB records.
+    """
+    if ref.validation_status in ("invalid_provenance", "unauthorized_internops"):
+        return False
+    raw_url = ref.source_url
+    effective_url = raw_url if raw_url is not None else (
+        ctx_evidence.source_url if ctx_evidence is not None else None
+    )
+    if not allow_private_internops and ref.source_type == "platform_knowledge_base":
+        ctx_meta = ctx_evidence.metadata if ctx_evidence is not None else None
+        product_key = (
+            getattr(ctx_evidence, "product_key", None)
+            or (ctx_meta.get("product_key") if ctx_meta else None)
+        )
+        if is_private_internops_evidence(
+            record_id=ref.record_id,
+            product_key=product_key,
+            source_url=effective_url,
+            metadata=ctx_meta,
+        ):
+            return False
+    if raw_url is not None:
+        cleaned = str(raw_url).strip()
+        if cleaned:
+            lowered = cleaned.lower()
+            if lowered.startswith(("javascript:", "data:", "vbscript:", "file:")):
+                return False
+            parsed = urlsplit(cleaned)
+            if parsed.scheme and parsed.scheme.lower() not in ("http", "https"):
+                return False
+    if ref.source_type == "official_website":
+        if not raw_url or not str(raw_url).strip():
+            return False
+        try:
+            validated = validate_official_url(str(raw_url))
+        except LiveWebSecurityError:
+            return False
+        if ref.hostname and ref.hostname.strip().lower().rstrip(".") != validated.hostname:
+            return False
+    return True
+
+
 def _build_validated_citation(
     ref: CitationReference,
     ctx_evidence: Optional[ContextEvidence],
@@ -150,11 +204,45 @@ def _build_validated_citation(
         filename=ref.filename,
         page_number=ref.page_number,
         section=section,
-        source_url=ref.source_url,
+        source_url=ref.source_url if ref.source_url is not None else (
+            ctx_evidence.source_url if ctx_evidence is not None else None
+        ),
         verification_level=ref.verification_level,
         route_only=ref.route_only,
         interactions_pending=ref.interactions_pending,
         limitations=list(ref.limitations),
+        hostname=ref.hostname if ref.hostname is not None else (
+            ctx_evidence.hostname if ctx_evidence is not None else None
+        ),
+        published_at=ref.published_at if ref.published_at is not None else (
+            ctx_evidence.published_at if ctx_evidence is not None else None
+        ),
+        retrieved_at=ref.retrieved_at if ref.retrieved_at is not None else (
+            ctx_evidence.retrieved_at if ctx_evidence is not None else None
+        ),
+        cache_hit=ref.cache_hit if ref.cache_hit is not None else (
+            ctx_evidence.cache_hit if ctx_evidence is not None else None
+        ),
+        freshness_status=ref.freshness_status if ref.freshness_status is not None else (
+            ctx_evidence.freshness_status if ctx_evidence is not None else None
+        ),
+        freshness_score=ref.freshness_score if ref.freshness_score is not None else (
+            ctx_evidence.freshness_score if ctx_evidence is not None else None
+        ),
+        authority_tier=ref.authority_tier if ref.authority_tier is not None else (
+            ctx_evidence.authority_tier if ctx_evidence is not None else None
+        ),
+        validation_status=ref.validation_status if ref.validation_status is not None else (
+            ctx_evidence.validation_status if ctx_evidence is not None else None
+        ),
+        supporting_sources=list(
+            ref.supporting_sources
+            or (ctx_evidence.supporting_sources if ctx_evidence is not None else ())
+        ),
+        supporting_evidence_refs=list(
+            ref.supporting_evidence_refs
+            or (ctx_evidence.supporting_evidence_refs if ctx_evidence is not None else ())
+        ),
     )
 
 
@@ -169,6 +257,7 @@ class ResponseValidator:
         context_bundle: ContextBundle,
         included_citation_ids: Optional[Sequence[str]] = None,
         extra_secrets: Sequence[str] = (),
+        allow_private_internops: bool = True,
     ) -> Tuple[
         str,
         List[ValidatedCitation],
@@ -186,14 +275,23 @@ class ResponseValidator:
         ref_by_cit_id: Dict[str, CitationReference] = {
             c.citation_id: c for c in context_bundle.citation_map
         }
-        # Allow lookup only when prompt included that citation (or full map if unspecified)
-        allowed_cit_ids = (
+        evidence_by_cit_id: Dict[str, ContextEvidence] = {
+            e.citation_id: e for e in context_bundle.selected_evidence
+        }
+        # Allow lookup only when prompt included that citation and its URL/provenance is verified
+        candidate_cit_ids = (
             set(included_citation_ids) & set(ref_by_cit_id.keys())
             if included_citation_ids is not None
             else set(ref_by_cit_id.keys())
         )
-        evidence_by_cit_id: Dict[str, ContextEvidence] = {
-            e.citation_id: e for e in context_bundle.selected_evidence
+        allowed_cit_ids = {
+            cid
+            for cid in candidate_cit_ids
+            if _has_trusted_citation_provenance(
+                ref_by_cit_id[cid],
+                allow_private_internops=allow_private_internops,
+                ctx_evidence=evidence_by_cit_id.get(cid),
+            )
         }
         cit_id_by_source_key: Dict[str, str] = {}
         for cid in allowed_cit_ids:

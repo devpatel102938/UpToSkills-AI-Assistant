@@ -753,7 +753,8 @@ def test_end_to_end_phase7_to_phase10_orchestration_and_auth_boundary(tmp_path: 
 
 
 def test_controlled_evaluation_dataset_and_metrics(tmp_path: Path):
-    report = run_evaluation_suite(live=False, work_dir=tmp_path)
+    eval_auth = TestingAuthProvider().authenticate(user_id="phase10_eval_user", session_id="p10_eval")
+    report = run_evaluation_suite(live=False, work_dir=tmp_path, auth_context=eval_auth)
     assert report["case_count"] == 7
     assert report["citation_validity"] == 1.0
     assert report["evidence_groundedness"] == 1.0
@@ -787,9 +788,18 @@ def test_stage2b_def14_eval_separates_citation_validity_from_precision(tmp_path:
     }
     ds_path = tmp_path / "split_eval.json"
     ds_path.write_text(json.dumps(custom_ds), encoding="utf-8")
-    report = run_evaluation_suite(dataset_path=ds_path, live=False, work_dir=tmp_path)
+    eval_auth = TestingAuthProvider().authenticate(user_id="phase10_eval_user", session_id="p10_eval")
+    report = run_evaluation_suite(dataset_path=ds_path, live=False, work_dir=tmp_path, auth_context=eval_auth)
     assert report["citation_validity"] == 1.0
     assert report["citation_precision"] == 0.0
+
+    # Without auth_context, the private InternOps Dashboard eval case fails closed with zero grounded evidence
+    unauth_work = tmp_path / "unauth_eval"
+    unauth_work.mkdir(parents=True, exist_ok=True)
+    denied_report = run_evaluation_suite(
+        dataset_path=ds_path, live=False, work_dir=unauth_work, auth_context=None
+    )
+    assert denied_report["evidence_groundedness"] == 0.0
 
 
 def test_def05_preserves_retrieved_sources_on_generation_failure_with_ownership_enforcement(tmp_path: Path):
@@ -1527,3 +1537,121 @@ def test_slot1_reasoning_control_json_rag_validation_and_fail_closed_behavior(mo
     assert res_empty.response_status == "generation_failed"
     assert res_empty.citations == []
     assert len(res_empty.retrieved_sources) == 1
+
+
+def test_phase10_partial_knowledge_concise_prompt_and_source_url_preservation():
+    """
+    Verifies Case A/B/C prompt guidance stays concise while preserving JSON schema
+    and propagating verified source_url fields into citations for UI link rendering.
+    """
+    ev1 = ContextEvidence(
+        citation_id="C1",
+        evidence_id="EVID-KB-1-UPT-LEAGUES-003_0",
+        source_type="platform_knowledge_base",
+        collection="uptoskills_kb_v0_4",
+        chunk_id="UPT-LEAGUES-003_0",
+        record_id="UPT-LEAGUES-003",
+        title="Elite Pro Rewards & Leaderboard",
+        relevance_label="HIGHLY_RELEVANT",
+        relevance_score=0.79,
+        original_similarity=0.72,
+        original_distance=0.28,
+        original_rank=1,
+        content="Pro Monthly leaderboard winners receive 1st Rs 5000, 2nd Rs 3000, and 3rd Rs 2000.",
+        metadata={"record_id": "UPT-LEAGUES-003", "section": "monthly cash rewards"},
+    )
+    ev2 = ContextEvidence(
+        citation_id="C2",
+        evidence_id="EVID-KB-2-UPT-STUDENT-AURA-QUESTS-001_0",
+        source_type="platform_knowledge_base",
+        collection="uptoskills_kb_v0_4",
+        chunk_id="UPT-STUDENT-AURA-QUESTS-001_0",
+        record_id="UPT-STUDENT-AURA-QUESTS-001",
+        title="Student Dashboard — Aura Rewards / Quests",
+        relevance_label="RELEVANT",
+        relevance_score=0.52,
+        original_similarity=0.58,
+        original_distance=0.42,
+        original_rank=2,
+        route_only=True,
+        interactions_pending=True,
+        limitations=["Authenticated page body and redemption details not exposed"],
+        content="Authenticated Student Dashboard route /student-dashboard/aura/quests exists.",
+        metadata={"record_id": "UPT-STUDENT-AURA-QUESTS-001", "section": "verified from user"},
+    )
+    bundle = ContextBundle(
+        query="What rewards do Pro monthly winners get and how do I redeem Aura?",
+        normalized_query="What rewards do Pro monthly winners get and how do I redeem Aura?",
+        retrieval_scope="platform_knowledge_base",
+        insufficient_evidence=False,
+        selected_evidence=[ev1, ev2],
+        evidence_count=2,
+        source_distribution={"uploaded_document": 0, "platform_knowledge_base": 2},
+        evidence_quality_summary={"HIGHLY_RELEVANT": 1, "RELEVANT": 1},
+        citation_map=[
+            CitationReference(
+                citation_id="C1",
+                evidence_id="EVID-KB-1-UPT-LEAGUES-003_0",
+                source_type="platform_knowledge_base",
+                collection="uptoskills_kb_v0_4",
+                chunk_id="UPT-LEAGUES-003_0",
+                record_id="UPT-LEAGUES-003",
+                title="Elite Pro Rewards & Leaderboard",
+                source_url="https://uptoskills.com/leagues/pro-rewards",
+                verification_level="verified",
+                route_only=False,
+                interactions_pending=False,
+            ),
+            CitationReference(
+                citation_id="C2",
+                evidence_id="EVID-KB-2-UPT-STUDENT-AURA-QUESTS-001_0",
+                source_type="platform_knowledge_base",
+                collection="uptoskills_kb_v0_4",
+                chunk_id="UPT-STUDENT-AURA-QUESTS-001_0",
+                record_id="UPT-STUDENT-AURA-QUESTS-001",
+                title="Student Dashboard — Aura Rewards / Quests",
+                source_url="https://uptoskills.com/student-dashboard/aura/quests",
+                verification_level="route_only",
+                route_only=True,
+                interactions_pending=True,
+                limitations=["Authenticated page body and redemption details not exposed"],
+            ),
+        ],
+        metrics=ContextBuildMetrics(input_evidence_count=2, selected_evidence_count=2),
+    )
+
+    built = PromptManager().build_generation_prompt(context_bundle=bundle)
+    assert built.request.response_format == "json"
+    assert set(built.request.json_schema["properties"].keys()) == {
+        "answer",
+        "cited_ids",
+        "limitations",
+        "unverified_aspects",
+    }
+    sys_content = built.request.messages[0].content
+    assert "partial" in sys_content.lower()
+    assert "1-2" in sys_content
+
+    router = _router_with_handlers(
+        lambda req, slot: json.dumps(
+            {
+                "answer": (
+                    "Pro monthly leaderboard top 3 winners earn Rs 5000, Rs 3000, and Rs 2000 [C1], "
+                    "while the Aura Rewards / Quests route exists [C2] but Aura redemption rules are not confirmed."
+                ),
+                "cited_ids": ["C1", "C2"],
+                "limitations": [],
+                "unverified_aspects": ["Exact Aura redemption options are not confirmed."],
+            }
+        )
+    )
+    partial_res = AnswerGenerator(llm_router=router).generate(bundle, max_answer_tokens=400)
+
+    assert partial_res.success is True
+    assert partial_res.grounded is True
+    assert partial_res.response_status == "answered_with_limitations"
+    assert [c.source_url for c in partial_res.citations] == [
+        "https://uptoskills.com/leagues/pro-rewards",
+        "https://uptoskills.com/student-dashboard/aura/quests",
+    ]
+    assert any("redemption" in item.lower() for item in partial_res.limitations)

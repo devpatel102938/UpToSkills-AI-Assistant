@@ -1017,3 +1017,84 @@ def test_stage4b_secondary_module_preservation_and_support_routing(engine):
     )
     assert faq04.domain == "student_app"
     assert {"UPT-DISCOVER-004", "UPT-AI-INTERVIEW-001", "UPT-AI-INTERVIEW-003"} <= set(faq04.candidate_record_ids)
+
+
+# ======================================================================
+# 12. Change 2: Reward Queries, Typos/Informal Wording & Non-Premature Routing
+# ======================================================================
+
+
+def test_reward_and_monthly_winner_queries_route_without_premature_clarification(engine):
+    q1 = engine.analyze("What reward do I get if I become monthly winner?")
+    assert q1.is_in_domain is True
+    assert q1.domain == "student_app"
+    assert q1.module == "leagues"
+    assert q1.intent == "information"
+    assert q1.needs_clarification is False
+    assert {"UPT-LEAGUES-002", "UPT-LEAGUES-003"} <= set(q1.candidate_record_ids)
+
+    q2 = engine.analyze("Where can I find information about monthly winners and their rewards?")
+    assert q2.is_in_domain is True
+    assert q2.domain == "student_app"
+    assert q2.module == "leagues"
+    assert q2.intent == "navigation"
+    assert q2.needs_clarification is False
+    assert {"UPT-LEAGUES-002", "UPT-LEAGUES-003"} <= set(q2.candidate_record_ids)
+
+    q3 = engine.analyze(
+        "What rewards do I get after completing daily Arena, Leagues, Interviews and other activities?"
+    )
+    assert q3.is_in_domain is True
+    assert q3.domain == "student_app"
+    assert q3.intent == "information"
+    assert q3.needs_clarification is False
+    assert "UPT-ARENA-001" in q3.candidate_record_ids
+    assert any(rid.startswith("UPT-LEAGUES-") for rid in q3.candidate_record_ids)
+
+    xp_arena = engine.analyze("How much XP can I earn daily in Arena?")
+    assert xp_arena.is_in_domain is True
+    assert xp_arena.domain == "student_app"
+    assert xp_arena.module == "arena"
+    assert xp_arena.needs_clarification is False
+    assert "UPT-ARENA-001" in xp_arena.candidate_record_ids
+
+    aura_redeem = engine.analyze("How do I redeem Aura or XP rewards?")
+    assert aura_redeem.is_in_domain is True
+    assert aura_redeem.domain == "student_app"
+    assert aura_redeem.module == "aura_quests"
+    assert aura_redeem.intent == "procedural"
+    assert aura_redeem.needs_clarification is False
+    assert "UPT-STUDENT-AURA-QUESTS-001" in aura_redeem.candidate_record_ids
+
+    unverified_cto = engine.analyze("What is the reward for becoming CTO of UpToSkills?")
+    assert unverified_cto.is_in_domain is True
+    assert unverified_cto.intent == "information"
+    assert unverified_cto.needs_clarification is False
+
+
+def test_misspelled_and_informal_queries_normalize_and_route(engine):
+    raw_winner = "wat reward i get if i become montly winer"
+    res_winner = engine.analyze(raw_winner)
+    assert res_winner.original_query == raw_winner
+    assert res_winner.normalized_query == "what reward i get if i become monthly winner"
+    assert res_winner.is_in_domain is True
+    assert res_winner.domain == "student_app"
+    assert res_winner.intent == "information"
+    assert res_winner.needs_clarification is False
+    assert {"UPT-LEAGUES-002", "UPT-LEAGUES-003"} <= set(res_winner.candidate_record_ids)
+
+    raw_mixed = "do i get aura or xp for mock intervew and daily league?"
+    res_mixed = engine.analyze(raw_mixed)
+    assert res_mixed.original_query == raw_mixed
+    assert res_mixed.normalized_query == "do i get aura or xp for mock interview and daily league?"
+    assert res_mixed.is_in_domain is True
+    assert res_mixed.domain == "student_app"
+    assert res_mixed.intent == "information"
+    assert res_mixed.needs_clarification is False
+    assert "UPT-AI-INTERVIEW-001" in res_mixed.candidate_record_ids
+    assert any(rid.startswith("UPT-LEAGUES-") for rid in res_mixed.candidate_record_ids)
+
+    raw_space = "rewards on up to skills"
+    pre_space = preprocess_query(raw_space)
+    assert pre_space.original_query == raw_space
+    assert pre_space.normalized_query == "rewards on UpToSkills"

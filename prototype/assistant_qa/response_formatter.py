@@ -8,18 +8,25 @@ Contains ZERO `backend.*` imports so UI rendering stays cleanly decoupled.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 from prototype.assistant_qa.assistant_client import AssistantCitation, AssistantResponse
 
-_AUTH_ERROR_CODES = {"MISSING_AUTH_CONTEXT", "UNAUTHORIZED_DOCUMENT"}
+_AUTH_ERROR_CODES = {
+    "MISSING_AUTH_CONTEXT",
+    "UNAUTHORIZED_DOCUMENT",
+    "UNAUTHORIZED_INTERNOPS",
+    "AUTH_REQUIRED",
+}
 _INLINE_BRACKET_GROUP_RE = re.compile(r"\[([^\[\]\r\n]{1,160})\]")
 _CIT_TOKEN_RE = re.compile(r"^C\d+$", re.IGNORECASE)
 _KNOWN_SOURCE_PREFIXES = ("EVID-", "UPT-", "INTERNOPS-", "doc_", "DOC-", "DOC_", "KB-", "REF-", "SOURCE-")
 _STALE_BELOW_SENTENCE = (
     "Verified retrieved source references remain preserved below without generating an unverified answer."
 )
-_MAX_RESOURCE_TITLES = 3
+_MAX_RESOURCE_TITLES = 2
+_UNSAFE_URL_CHARS_RE = re.compile(r"[\s<>\"'`\(\)\[\]\x00-\x1f\x7f]")
 
 
 def _split_inline_citation_tokens(raw_group: str) -> List[str]:
@@ -65,41 +72,92 @@ def _normalize_resource_title(raw_title: str) -> str:
     return re.sub(r"\s+", " ", (raw_title or "").strip())
 
 
+def _sanitize_resource_url(raw_url: Optional[str]) -> Optional[str]:
+    """Allows only safe absolute http(s) URLs without whitespace or markdown link delimiters."""
+    if not isinstance(raw_url, str):
+        return None
+    candidate = raw_url.strip()
+    if not candidate or _UNSAFE_URL_CHARS_RE.search(candidate):
+        return None
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return None
+    return candidate
+
+
+def _is_internops_citation(item: AssistantCitation, safe_url: Optional[str]) -> bool:
+    sid = (item.source_id or "").upper()
+    if sid.startswith("INTERNOPS-"):
+        return True
+    if safe_url:
+        host = urlsplit(safe_url).netloc.lower()
+        if "internops." in host:
+            return True
+    return False
+
+
+def _format_resource_entry(title: str, safe_url: Optional[str]) -> str:
+    if safe_url:
+        escaped_title = title.replace("[", "\\[").replace("]", "\\]")
+        return f"[{escaped_title}]({safe_url})"
+    return title
+
+
 def format_resource_line(response: AssistantResponse, *, max_titles: int = _MAX_RESOURCE_TITLES) -> str:
     """
-    Builds `Resource: [Actual Document Title] — UpToSkills` strictly from real
-    validated citation titles (up to 3 titles on one line), never inventing titles.
-    For `insufficient_evidence` (non-auth-denied), surfaces relevant retrieved
-    source titles when no validated citations are attached.
+    Builds `Resource: [Actual Document Title](VERIFIED_SOURCE_URL) — UpToSkills`
+    (or `— InternOps` for InternOps resources), up to 2 relevant verified citations
+    actually used to generate the answer. Falls back to plain title text when
+    `source_url` is absent or unsafe, and returns `""` on auth denials or
+    citation-less refusals (`insufficient_evidence`).
     """
     error_codes = {err.code for err in response.errors}
     if error_codes & _AUTH_ERROR_CODES:
         return ""
-
-    candidates: List[AssistantCitation] = list(response.citations)
-    if not candidates and response.response_status == "insufficient_evidence":
-        candidates = list(response.retrieved_sources)
-
-    titles: List[str] = []
-    seen: set[str] = set()
-    limit = max(1, int(max_titles))
-    for item in candidates:
-        title = _normalize_resource_title(item.title)
-        if not title or title in seen:
-            continue
-        seen.add(title)
-        titles.append(title)
-        if len(titles) >= limit:
-            break
-
-    if not titles:
+    if not response.grounded or response.response_status in {
+        "insufficient_evidence",
+        "out_of_domain",
+        "generation_failed",
+        "clarification_required",
+    }:
         return ""
 
-    joined = ", ".join(titles)
-    lowered = joined.lower()
-    if len(titles) == 1 and (lowered.endswith("— uptoskills") or lowered.endswith("- uptoskills")):
-        return f"Resource: {joined}"
-    return f"Resource: {joined} — UpToSkills"
+    entries: List[str] = []
+    plain_titles: List[str] = []
+    internops_flags: List[bool] = []
+    seen_titles: set[str] = set()
+    limit = max(1, int(max_titles))
+
+    for item in response.citations:
+        title = _normalize_resource_title(item.title)
+        if not title or title in seen_titles:
+            continue
+        seen_titles.add(title)
+        safe_url = _sanitize_resource_url(item.source_url)
+        entries.append(_format_resource_entry(title, safe_url))
+        plain_titles.append(title)
+        internops_flags.append(_is_internops_citation(item, safe_url))
+        if len(entries) >= limit:
+            break
+
+    if not entries:
+        return ""
+
+    suffix = "InternOps" if all(internops_flags) else "UpToSkills"
+    joined = ", ".join(entries)
+    if len(entries) == 1 and entries[0] == plain_titles[0]:
+        lowered = plain_titles[0].lower()
+        if (
+            lowered.endswith("— uptoskills")
+            or lowered.endswith("- uptoskills")
+            or lowered.endswith("— internops")
+            or lowered.endswith("- internops")
+        ):
+            return f"Resource: {joined}"
+    return f"Resource: {joined} — {suffix}"
 
 
 def resolve_display_status(response: AssistantResponse) -> Tuple[str, str]:

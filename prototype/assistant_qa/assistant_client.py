@@ -11,6 +11,7 @@ Architecture Rule:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+import threading
 from typing import Any, Dict, List, Literal, Optional
 import httpx
 from pydantic import BaseModel, Field
@@ -156,6 +157,14 @@ class AssistantClient(ABC):
     def prewarm(self) -> Dict[str, Any]:
         """Optional one-time warm-up hook; no-op for stateless remote/mock adapters."""
         return {"supported": False, "warmed": False}
+
+    def is_ready(self) -> bool:
+        """Returns True when runtime resources required by ask() are initialized."""
+        return True
+
+    def ensure_ready(self) -> Dict[str, Any]:
+        """Lazily initializes runtime resources when required; safe and idempotent."""
+        return {"ready": True}
 
 
 # =============================================================================
@@ -324,28 +333,59 @@ class LocalAssistantAdapter(AssistantClient):
         from backend.config import load_environment
 
         load_environment()
+        self._init_lock = threading.RLock()
         self._orchestrator = orchestrator
+        self._initialized = orchestrator is not None
         if prewarm_embeddings:
-            self.prewarm()
+            self.ensure_ready(warmup_encode=True)
 
     def _get_orchestrator(self) -> Any:
-        if self._orchestrator is None:
-            from backend.generation import RAGPipelineOrchestrator
+        with self._init_lock:
+            if self._orchestrator is None:
+                from backend.generation import RAGPipelineOrchestrator
 
-            self._orchestrator = RAGPipelineOrchestrator()
-        return self._orchestrator
+                self._orchestrator = RAGPipelineOrchestrator()
+            return self._orchestrator
+
+    def is_ready(self) -> bool:
+        with self._init_lock:
+            return bool(self._initialized and self._orchestrator is not None)
+
+    def ensure_ready(self, *, warmup_encode: bool = True) -> Dict[str, Any]:
+        """
+        Thread-safe lazy initialization for the orchestrator, local MiniLM
+        embedding singleton, and curated ChromaDB KB collection connection.
+        """
+        from backend.llm.exceptions import sanitize_error_text
+
+        with self._init_lock:
+            if self._initialized and self._orchestrator is not None:
+                return {"ready": True, "cached": True}
+            try:
+                orch = self._get_orchestrator()
+                emb_stats: Dict[str, Any] = {}
+                ret_engine = getattr(orch, "retrieval_engine", None)
+                emb_service = getattr(ret_engine, "embedding_service", None)
+                if emb_service is not None and hasattr(emb_service, "prewarm"):
+                    emb_stats = emb_service.prewarm(warmup_encode=warmup_encode)
+                else:
+                    from backend.ingestion.embeddings import prewarm_embedding_model
+
+                    emb_stats = prewarm_embedding_model(warmup_encode=warmup_encode)
+                platform_ret = getattr(ret_engine, "platform_retriever", None)
+                if platform_ret is not None and hasattr(platform_ret, "_get_existing_collection"):
+                    platform_ret._get_existing_collection()
+                self._initialized = True
+                return {"ready": True, "cached": False, **emb_stats}
+            except Exception as exc:
+                self._initialized = False
+                raise RuntimeError(
+                    sanitize_error_text(f"Local RAG initialization failed: {type(exc).__name__}: {exc}")
+                ) from exc
 
     def prewarm(self, *, warmup_encode: bool = True) -> Dict[str, Any]:
         """Controlled one-time warmup for the shared local MiniLM embedding model."""
-        orch = self._get_orchestrator()
-        ret_engine = getattr(orch, "retrieval_engine", None)
-        emb_service = getattr(ret_engine, "embedding_service", None)
-        if emb_service is not None and hasattr(emb_service, "prewarm"):
-            stats = emb_service.prewarm(warmup_encode=warmup_encode)
-            return {"supported": True, "warmed": True, **stats}
-        from backend.ingestion.embeddings import prewarm_embedding_model
-
-        stats = prewarm_embedding_model(warmup_encode=warmup_encode)
+        stats = self.ensure_ready(warmup_encode=warmup_encode)
         return {"supported": True, "warmed": True, **stats}
 
     @staticmethod
