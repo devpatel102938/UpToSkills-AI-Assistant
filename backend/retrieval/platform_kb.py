@@ -33,9 +33,11 @@ _LEXICAL_WEIGHT = 0.25
 _CANDIDATE_RECORD_BOOST = 0.08
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _STOPWORDS: Set[str] = {
-    "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does",
-    "for", "from", "how", "i", "in", "is", "it", "me", "my", "of", "on",
-    "or", "the", "to", "what", "when", "where", "which", "who", "will", "with",
+    "a", "about", "after", "an", "and", "any", "are", "as", "at", "be",
+    "become", "by", "can", "do", "does", "for", "from", "get", "give",
+    "given", "got", "how", "i", "if", "in", "is", "it", "me", "more",
+    "my", "of", "on", "or", "other", "tell", "the", "them", "they", "to",
+    "what", "when", "where", "which", "who", "will", "with", "you", "your",
 }
 
 _LIMITATION_QUERY_RE = re.compile(
@@ -117,9 +119,19 @@ class _ScoredKBChunk:
     meta: Dict[str, Any]
 
 
+def _stem_keyword(word: str) -> str:
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
 def _tokenize_keywords(text: str) -> Set[str]:
     return {
-        w
+        _stem_keyword(w)
         for w in _WORD_RE.findall((text or "").lower())
         if len(w) > 1 and w not in _STOPWORDS
     }

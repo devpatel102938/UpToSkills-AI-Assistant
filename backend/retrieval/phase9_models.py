@@ -47,6 +47,15 @@ class EvaluatedEvidence(BaseModel):
     route_only: bool = False
     interactions_pending: bool = False
     limitations: List[str] = Field(default_factory=list)
+    hostname: Optional[str] = None
+    published_at: Optional[str] = None
+    retrieved_at: Optional[str] = None
+    cache_hit: Optional[bool] = None
+    freshness_status: Optional[str] = None
+    freshness_score: Optional[float] = None
+    authority_tier: Optional[str] = None
+    validation_status: Optional[str] = None
+    supporting_sources: List[str] = Field(default_factory=list)
     content: str
 
     # Preserved Phase 8 scoring & rank provenance (never cross-collection distance compared)
@@ -128,6 +137,16 @@ class CitationReference(BaseModel):
     route_only: bool = False
     interactions_pending: bool = False
     limitations: List[str] = Field(default_factory=list)
+    hostname: Optional[str] = None
+    published_at: Optional[str] = None
+    retrieved_at: Optional[str] = None
+    cache_hit: Optional[bool] = None
+    freshness_status: Optional[str] = None
+    freshness_score: Optional[float] = None
+    authority_tier: Optional[str] = None
+    validation_status: Optional[str] = None
+    supporting_sources: List[str] = Field(default_factory=list)
+    supporting_evidence_refs: List[str] = Field(default_factory=list)
 
 
 class ContradictionIndicator(BaseModel):
@@ -167,6 +186,17 @@ class ContextEvidence(BaseModel):
     contradiction_refs: List[str] = Field(default_factory=list)
     injection_detected: bool = False
     metadata: Dict[str, Any] = Field(default_factory=dict)
+    source_url: Optional[str] = None
+    hostname: Optional[str] = None
+    published_at: Optional[str] = None
+    retrieved_at: Optional[str] = None
+    cache_hit: Optional[bool] = None
+    freshness_status: Optional[str] = None
+    freshness_score: Optional[float] = None
+    authority_tier: Optional[str] = None
+    validation_status: Optional[str] = None
+    supporting_sources: List[str] = Field(default_factory=list)
+    supporting_evidence_refs: List[str] = Field(default_factory=list)
 
 
 class ContextBuildMetrics(BaseModel):

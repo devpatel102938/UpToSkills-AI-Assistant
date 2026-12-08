@@ -15,7 +15,8 @@ from backend import config as _cfg
 
 RetrievalScope = Literal["uploaded_documents", "platform_knowledge_base", "hybrid"]
 RequestedScope = Literal["auto", "uploaded_documents", "platform_knowledge_base", "hybrid"]
-SourceType = Literal["uploaded_document", "platform_knowledge_base"]
+SourceType = Literal["uploaded_document", "platform_knowledge_base", "official_website"]
+FreshnessStatus = Literal["live", "cached_fresh", "stale"]
 
 
 class UploadedChunkEvidence(BaseModel):
@@ -65,6 +66,28 @@ class PlatformChunkEvidence(BaseModel):
     similarity: float = Field(ge=0.0, le=1.0)
     rank: int = Field(default=1, ge=1)
     metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class LiveWebChunkEvidence(BaseModel):
+    """Retrieved section chunk from an approved public official UpToSkills webpage."""
+
+    chunk_id: str
+    content: str
+    source_type: Literal["official_website"] = "official_website"
+    source_url: str
+    source_title: str = ""
+    hostname: str
+    published_at: Optional[str] = None
+    retrieved_at: str
+    freshness_status: FreshnessStatus = "live"
+    cache_hit: bool = False
+    content_hash: str
+    retrieval_metadata: Dict[str, Any] = Field(default_factory=dict)
+    section: str = ""
+    chunk_index: int = 0
+    similarity: float = Field(default=0.0, ge=0.0, le=1.0)
+    distance: float = 1.0
+    rank: int = Field(default=1, ge=1)
 
 
 class MergedEvidenceRef(BaseModel):
@@ -159,6 +182,7 @@ class RetrievalResult(BaseModel):
     interactions_pending_records: List[str] = Field(default_factory=list)
     uploaded_document_results: List[UploadedChunkEvidence] = Field(default_factory=list)
     platform_results: List[PlatformChunkEvidence] = Field(default_factory=list)
+    live_web_results: List[LiveWebChunkEvidence] = Field(default_factory=list)
     hybrid_merge_index: List[MergedEvidenceRef] = Field(default_factory=list)
     total_results: int = 0
     uploaded_search_executed: bool = False

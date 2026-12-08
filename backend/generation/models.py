@@ -54,6 +54,16 @@ class _SourceReferenceBase(BaseModel):
     route_only: bool = False
     interactions_pending: bool = False
     limitations: List[str] = Field(default_factory=list)
+    hostname: Optional[str] = None
+    published_at: Optional[str] = None
+    retrieved_at: Optional[str] = None
+    cache_hit: Optional[bool] = None
+    freshness_status: Optional[str] = None
+    freshness_score: Optional[float] = None
+    authority_tier: Optional[str] = None
+    validation_status: Optional[str] = None
+    supporting_sources: List[str] = Field(default_factory=list)
+    supporting_evidence_refs: List[str] = Field(default_factory=list)
 
 
 class ValidatedCitation(_SourceReferenceBase):

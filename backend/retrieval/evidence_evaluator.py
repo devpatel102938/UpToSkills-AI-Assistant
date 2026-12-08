@@ -13,20 +13,41 @@ import logging
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
+from urllib.parse import urlsplit
 
 from backend import config as _cfg
 from backend.llm.fallback_router import FallbackLLMRouter
 from backend.llm.models import LLMGenerationRequest, LLMMessage
 from backend.llm.response_parser import sanitize_error_text
 from backend.retrieval._security import sanitize_untrusted_evidence_for_prompt, scan_prompt_injection
-from backend.retrieval.models import PlatformChunkEvidence, RetrievalResult, UploadedChunkEvidence
+from backend.retrieval.auth import (
+    AUTH_DENIAL_ERROR_CODES,
+    TrustedAuthContext,
+    has_valid_trusted_auth,
+    is_private_internops_evidence,
+)
+from backend.retrieval.live_web_policy import (
+    _FRESHNESS_QUERY_RE,
+    _NAV_ONLY_QUERY_RE,
+    _TIME_SENSITIVE_TOPIC_RE,
+    _default_kb_baseline_datetime,
+    _parse_date_string,
+)
+from backend.retrieval.models import (
+    LiveWebChunkEvidence,
+    PlatformChunkEvidence,
+    RetrievalResult,
+    UploadedChunkEvidence,
+)
 from backend.retrieval.phase9_models import (
     EvaluatedEvidence,
     EvaluationErrorDetail,
     EvidenceEvaluationResult,
     RelevanceLabel,
 )
+from backend.retrieval.web_sources import LiveWebSecurityError, validate_official_url
 
 logger = logging.getLogger("rag.retrieval.evidence_evaluator")
 
@@ -313,8 +334,9 @@ _CLAUSE_TOPIC_NOISE: Set[str] = (
 # Only allow affirmative-vs-negated contradiction detection on substantive policy/eligibility
 # predicates rather than generic stopwords, UI noun labels ("card"), or inspection boilerplate.
 _POLICY_NEGATABLE_TERMS: Set[str] = _POSITIVE_POLARITY | {
-    "need", "needed", "needs", "require", "requires", "certificate", "stipend",
-    "free", "open", "public", "remote", "active", "valid", "refundable",
+    "need", "needed", "needs", "require", "requires", "certificate", "certificates",
+    "stipend", "free", "open", "public", "remote", "active", "valid", "refundable",
+    "supported", "available", "included", "issued",
 }
 _INTERACTION_QUERY_RE = re.compile(
     r"\b(?:filter|sort|click|submit|edit|delete|update|toggle|interact|button|modal|dropdown)\b",
@@ -346,6 +368,30 @@ _VALID_LABELS: Set[str] = {
 
 def _tokenize(text: str) -> List[str]:
     return [w for w in _WORD_RE.findall((text or "").lower()) if len(w) > 1 and w not in _STOPWORDS]
+
+
+_RELEVANCE_GLUE_WORDS: Set[str] = {
+    "about", "after", "any", "become", "get", "give", "given", "got", "if",
+    "more", "other", "tell", "them", "they", "you", "your",
+}
+
+
+def _stem_relevance_token(word: str) -> str:
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
+def _tokenize_for_relevance(text: str) -> List[str]:
+    return [
+        _stem_relevance_token(w)
+        for w in _tokenize(text)
+        if w not in _RELEVANCE_GLUE_WORDS
+    ]
 
 
 def _normalize_unit(unit: str) -> str:
@@ -487,6 +533,52 @@ def _extract_local_clause(text: str, start: int, end: int) -> str:
     return full_clause
 
 
+_EDITION_SCOPE_RE = re.compile(
+    r"\b(?:startupthon|cohort|edition|season|round|batch|version)\s*(?:v|#)?(\d+(?:\.\d+)?)\b",
+    re.IGNORECASE,
+)
+_YEAR_SCOPE_RE = re.compile(r"\b(202[0-9]|203[0-5])\b")
+_EARLY_BIRD_SCOPE_RE = re.compile(r"\bearly[\s-]+bird\b", re.IGNORECASE)
+_STANDARD_TIER_SCOPE_RE = re.compile(r"\b(?:standard|regular|base\s+price)\b", re.IGNORECASE)
+_AUDIENCE_CORPORATE_RE = re.compile(
+    r"\b(?:for\s+(?:corporates?|employers?|companies|recruiters?|hr\b)|(?:corporate|employer|company)\s+(?:plan|pricing|hiring|account|access))\b",
+    re.IGNORECASE,
+)
+_AUDIENCE_COLLEGE_RE = re.compile(
+    r"\b(?:for\s+(?:colleges?|universities|faculty|campuses|institutions)|(?:college|university|campus|faculty)\s+(?:plan|pricing|partner|partnership|account|access))\b",
+    re.IGNORECASE,
+)
+_AUDIENCE_STUDENT_RE = re.compile(
+    r"\b(?:for\s+(?:students?|learners?|candidates?|interns?)|(?:student|learner)\s+(?:plan|pricing|account|access))\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_dynamic_scope_hits(text: str) -> Dict[str, Set[str]]:
+    """Extracts dynamic edition, year, offer-tier, and audience scope tags by axis."""
+    hits: Dict[str, Set[str]] = {}
+    if not text:
+        return hits
+    for m in _EDITION_SCOPE_RE.finditer(text):
+        ver = m.group(1)
+        if ver.endswith(".0"):
+            ver = ver[:-2]
+        hits.setdefault("edition", set()).add(f"edition:{ver}")
+    for m in _YEAR_SCOPE_RE.finditer(text):
+        hits.setdefault("year", set()).add(f"year:{m.group(1)}")
+    if _EARLY_BIRD_SCOPE_RE.search(text):
+        hits.setdefault("offer_tier", set()).add("offer_tier:early_bird")
+    if _STANDARD_TIER_SCOPE_RE.search(text):
+        hits.setdefault("offer_tier", set()).add("offer_tier:standard")
+    if _AUDIENCE_CORPORATE_RE.search(text):
+        hits.setdefault("audience", set()).add("audience:corporate")
+    if _AUDIENCE_COLLEGE_RE.search(text):
+        hits.setdefault("audience", set()).add("audience:college")
+    if _AUDIENCE_STUDENT_RE.search(text):
+        hits.setdefault("audience", set()).add("audience:student")
+    return hits
+
+
 def _extract_claim_scopes(
     primary_text: str,
     *,
@@ -505,6 +597,9 @@ def _extract_claim_scopes(
         if rx.search(primary_text):
             scopes.add(tag)
             covered_axes.add(tag.split(":", 1)[0])
+    for axis, tags in _extract_dynamic_scope_hits(primary_text).items():
+        scopes.update(tags)
+        covered_axes.add(axis)
 
     fallback_sources: List[str] = []
     if heading_context and not _is_comparative_scope_heading(heading_context):
@@ -522,6 +617,9 @@ def _extract_claim_scopes(
                 continue
             if rx.search(src):
                 axis_hits.setdefault(axis, set()).add(tag)
+        for axis, tags in _extract_dynamic_scope_hits(src).items():
+            if axis not in covered_axes:
+                axis_hits.setdefault(axis, set()).update(tags)
         for axis, tags in axis_hits.items():
             # Inherit from broader context ONLY when unambiguous (strictly 1 tag on that axis)
             if len(tags) == 1:
@@ -529,6 +627,112 @@ def _extract_claim_scopes(
                 covered_axes.add(axis)
 
     return frozenset(scopes)
+
+
+def _extract_hostname_safe(url: Optional[str]) -> Optional[str]:
+    """Extracts a normalized lowercase hostname from a URL string without raising."""
+    if not url or not isinstance(url, str):
+        return None
+    try:
+        host = (urlsplit(url.strip()).hostname or "").strip().lower().rstrip(".")
+        return host or None
+    except ValueError:
+        return None
+
+
+def _validate_live_web_provenance(hit: LiveWebChunkEvidence) -> Tuple[bool, str, str]:
+    """
+    Validates strict official-website provenance before evidence enters fusion:
+    allowlisted HTTPS URL, exact hostname agreement, valid retrieved_at timestamp,
+    non-empty content_hash, and non-rejected status.
+    """
+    if hit.freshness_status == "rejected":
+        return False, "", "Live website chunk is marked rejected."
+    if not (hit.content_hash or "").strip():
+        return False, "", "Missing content_hash on official_website chunk."
+    if _parse_date_string(hit.retrieved_at) is None:
+        return False, "", "Missing or invalid retrieved_at timestamp on official_website chunk."
+    try:
+        validated = validate_official_url(hit.source_url)
+    except LiveWebSecurityError as exc:
+        return False, "", f"Untrusted or non-allowlisted official_website URL: {exc}"
+    declared_host = (hit.hostname or "").strip().lower().rstrip(".")
+    if declared_host != validated.hostname:
+        return (
+            False,
+            "",
+            f"Hostname mismatch on official_website chunk: declared '{declared_host}' != '{validated.hostname}'.",
+        )
+    return True, validated.hostname, ""
+
+
+def _resolve_source_ref(item: EvaluatedEvidence) -> str:
+    """Builds a compact human-inspectable provenance identifier for supporting_sources."""
+    ident = item.source_url or item.record_id or item.document_id or item.chunk_id
+    return f"{item.source_type}:{ident}"
+
+
+def _duplicate_priority_key(
+    item: EvaluatedEvidence,
+    *,
+    is_freshness_query: bool,
+) -> Tuple[Any, ...]:
+    """
+    Determines which member of a cross-source duplicate pair becomes canonical:
+    prefer valid non-stale > stale, substantive content > route_only stubs,
+    fresher provenance when time-sensitive, richer tokens/content, higher score.
+    """
+    tok_count = len(_tokenize(item.content or ""))
+    freshness = float(item.freshness_score or 0.0)
+    is_not_stale = (item.freshness_status or "") != "stale"
+    return (
+        item.validation_status != "invalid_provenance",
+        is_not_stale,
+        not item.route_only,
+        freshness if is_freshness_query else 0.0,
+        tok_count,
+        item.relevance_score,
+        item.fusion_score if item.fusion_score is not None else 0.0,
+        -item.original_rank,
+    )
+
+
+def _has_novel_numeric_tokens(smaller: str, larger: str) -> bool:
+    """Checks whether the shorter snippet introduces digits/currencies missing in larger."""
+    small_nums = set(re.findall(r"\d+(?:\.\d+)?", smaller or ""))
+    large_nums = set(re.findall(r"\d+(?:\.\d+)?", larger or ""))
+    return bool(small_nums - large_nums)
+
+
+def _shorter_has_novel_numbers(a: str, b: str, toks_a: Set[str], toks_b: Set[str]) -> bool:
+    """True when the shorter item introduces numeric tokens absent from the longer item."""
+    if len(toks_a) <= len(toks_b):
+        return _has_novel_numeric_tokens(a, b)
+    return _has_novel_numeric_tokens(b, a)
+
+
+def _compute_initial_freshness(
+    item: EvaluatedEvidence,
+) -> Tuple[Optional[str], float, Optional[datetime]]:
+    """Computes normalized freshness status/score and verifiable timestamp for an item."""
+    if item.source_type == "uploaded_document":
+        return item.freshness_status or "static", 0.75, None
+    if item.source_type == "official_website":
+        item_dt = _parse_date_string(item.published_at) or _parse_date_string(item.retrieved_at)
+        status = item.freshness_status or "live"
+        if status == "live":
+            return "live", 1.0, item_dt
+        if status == "cached_fresh":
+            return "cached_fresh", 0.9, item_dt
+        if status == "stale":
+            return "stale", 0.35, item_dt
+        return "rejected", 0.0, item_dt
+
+    item_dt = _parse_date_string(item.published_at)
+    meta_status = str((item.metadata or {}).get("freshness_status") or "").strip().lower()
+    if meta_status == "stale":
+        return "stale", 0.45, item_dt
+    return item.freshness_status or "curated", 0.8, item_dt
 
 
 def _classify_claim_context(
@@ -1056,6 +1260,10 @@ class EvidenceEvaluator:
                     injection_detected=bool(signals),
                     injection_signals=signals,
                     metadata=dict(hit.metadata),
+                    freshness_status="static",
+                    freshness_score=0.75,
+                    authority_tier="private_upload",
+                    validation_status="valid",
                 )
             )
 
@@ -1064,6 +1272,12 @@ class EvidenceEvaluator:
             eid = f"EVID-KB-{hit.rank}-{hit.chunk_id}"
             f_score, f_rank = fusion_by_chunk.get(("platform_knowledge_base", hit.chunk_id), (None, None))
             signals = scan_prompt_injection(hit.content)
+            raw_pub = (
+                hit.metadata.get("last_verified")
+                or hit.metadata.get("published_at")
+                or hit.metadata.get("updated_at")
+            )
+            pub_str = str(raw_pub).strip() if isinstance(raw_pub, str) and raw_pub.strip() else None
             items.append(
                 EvaluatedEvidence(
                     evidence_id=eid,
@@ -1091,6 +1305,62 @@ class EvidenceEvaluator:
                     injection_detected=bool(signals),
                     injection_signals=signals,
                     metadata=dict(hit.metadata),
+                    hostname=_extract_hostname_safe(hit.source_url),
+                    published_at=pub_str,
+                    freshness_status="curated",
+                    freshness_score=0.8,
+                    authority_tier="curated_kb",
+                    validation_status="valid",
+                )
+            )
+
+        for hit in retrieval_result.live_web_results:
+            assert isinstance(hit, LiveWebChunkEvidence)
+            eid = f"EVID-WEB-{hit.rank}-{hit.chunk_id}"
+            f_score, f_rank = fusion_by_chunk.get(("official_website", hit.chunk_id), (None, None))
+            valid_prov, validated_host, prov_reason = _validate_live_web_provenance(hit)
+            signals = scan_prompt_injection(hit.content)
+            meta_copy = dict(hit.retrieval_metadata or {})
+            collection_name = str(meta_copy.get("collection") or "official_website")
+            limitations: List[str] = []
+            if not valid_prov:
+                limitations.append(prov_reason)
+            elif hit.freshness_status == "stale":
+                limitations.append("Cached official webpage is stale and could not be refreshed live.")
+
+            items.append(
+                EvaluatedEvidence(
+                    evidence_id=eid,
+                    source_type="official_website",
+                    collection=collection_name,
+                    chunk_id=hit.chunk_id,
+                    title=hit.source_title,
+                    section=hit.section,
+                    source_url=hit.source_url,
+                    verification_level="official_website",
+                    route_only=False,
+                    interactions_pending=False,
+                    limitations=limitations,
+                    content=hit.content,
+                    original_similarity=hit.similarity,
+                    original_distance=hit.distance,
+                    original_rank=hit.rank,
+                    fusion_score=f_score,
+                    fusion_rank=f_rank,
+                    relevance_label="INSUFFICIENT" if not valid_prov else "RELEVANT",
+                    relevance_score=0.0 if not valid_prov else 0.5,
+                    explanation="" if valid_prov else prov_reason,
+                    injection_detected=bool(signals),
+                    injection_signals=signals,
+                    metadata=meta_copy,
+                    hostname=validated_host if valid_prov else _extract_hostname_safe(hit.source_url),
+                    published_at=hit.published_at,
+                    retrieved_at=hit.retrieved_at,
+                    cache_hit=hit.cache_hit,
+                    freshness_status=hit.freshness_status if valid_prov else "rejected",
+                    freshness_score=None if valid_prov else 0.0,
+                    authority_tier="official_website",
+                    validation_status="valid" if valid_prov else "invalid_provenance",
                 )
             )
 
@@ -1102,21 +1372,57 @@ class EvidenceEvaluator:
         retrieval_result: RetrievalResult,
     ) -> Tuple[List[Dict[str, str]], int, int]:
         norm_query = retrieval_result.normalized_query or retrieval_result.query
-        query_tokens = _tokenize(norm_query)
+        query_tokens = _tokenize_for_relevance(norm_query) or _tokenize(norm_query)
         query_token_set = set(query_tokens)
         asks_interaction = bool(_INTERACTION_QUERY_RE.search(norm_query))
+        is_freshness_query = bool(
+            _FRESHNESS_QUERY_RE.search(norm_query) or _TIME_SENSITIVE_TOPIC_RE.search(norm_query)
+        )
+        is_nav_query = bool(
+            _NAV_ONLY_QUERY_RE.search(norm_query)
+            or re.match(
+                r"^\s*where\s+(?:can|do)\s+i\s+(?:find|open|access|visit)\b",
+                norm_query,
+                re.IGNORECASE,
+            )
+        )
+        kb_baseline_dt = _default_kb_baseline_datetime()
+        has_live_web = any(
+            it.source_type == "official_website" and it.validation_status != "invalid_provenance"
+            for it in items
+        )
 
+        # Pass 1: compute baseline lexical/semantic support and normalized freshness metadata.
+        pass1_states: List[Dict[str, Any]] = []
         for item in items:
+            if item.validation_status in ("invalid_provenance", "unauthorized_internops"):
+                item.relevance_label = "INSUFFICIENT"
+                item.relevance_score = 0.0
+                item.freshness_status = "rejected"
+                item.freshness_score = 0.0
+                if not item.explanation:
+                    item.explanation = (
+                        "Restricted authenticated InternOps evidence excluded because verified authorization is missing."
+                        if item.validation_status == "unauthorized_internops"
+                        else "Rejected unverified or non-allowlisted official_website provenance."
+                    )
+                pass1_states.append({"item": item, "eligible": False, "has_credible_support": False})
+                continue
+
             raw_content = (item.content or "").strip()
             combined_text = " ".join(
                 p for p in (item.title, item.section, item.filename, raw_content) if p
             )
-            item_tokens = _tokenize(combined_text)
+            item_tokens = _tokenize_for_relevance(combined_text)
+            fresh_status, fresh_score, item_dt = _compute_initial_freshness(item)
+            item.freshness_status = fresh_status
+            item.freshness_score = fresh_score
 
             if len(raw_content) < 15 or len(_tokenize(raw_content)) < 3:
                 item.relevance_label = "INSUFFICIENT"
                 item.relevance_score = 0.1
                 item.explanation = "Evidence text is too short or uninformative to support a grounded claim."
+                pass1_states.append({"item": item, "eligible": False, "has_credible_support": False})
                 continue
 
             item_token_set = set(item_tokens)
@@ -1145,7 +1451,87 @@ class EvidenceEvaluator:
                 fusion_bonus = 0.0
 
             base_score = support_score + rank_bonus + fusion_bonus
-            score = round(min(1.0, max(0.0, base_score)), 4)
+            pass1_states.append(
+                {
+                    "item": item,
+                    "eligible": True,
+                    "lexical_cov": lexical_cov,
+                    "sim": sim,
+                    "has_credible_support": has_credible_support,
+                    "base_score": base_score,
+                    "item_dt": item_dt,
+                }
+            )
+
+        has_full_content_peer = any(
+            st["eligible"] and st["has_credible_support"] and not st["item"].route_only
+            for st in pass1_states
+        )
+        fresh_web_dts = [
+            st["item_dt"]
+            for st in pass1_states
+            if st["eligible"]
+            and st["has_credible_support"]
+            and st["item"].source_type == "official_website"
+            and st["item"].freshness_status in ("live", "cached_fresh")
+            and st["item_dt"] is not None
+        ]
+        newest_live_web_dt: Optional[datetime] = max(fresh_web_dts) if fresh_web_dts else None
+        has_fresh_live_web = any(
+            st["eligible"]
+            and st["has_credible_support"]
+            and st["item"].source_type == "official_website"
+            and st["item"].freshness_status in ("live", "cached_fresh")
+            for st in pass1_states
+        )
+
+        # Pass 2: apply bounded source, freshness, and completeness scoring while keeping
+        # existing non-web KB/upload scoring baselines unchanged.
+        for st in pass1_states:
+            if not st["eligible"]:
+                continue
+            item = st["item"]
+            lexical_cov = st["lexical_cov"]
+            has_credible_support = st["has_credible_support"]
+            adjusted_score = st["base_score"]
+            item_dt: Optional[datetime] = st["item_dt"]
+
+            if has_credible_support:
+                if is_freshness_query:
+                    if item.source_type == "official_website" and item.freshness_status in (
+                        "live",
+                        "cached_fresh",
+                    ):
+                        adjusted_score += 0.06 if item.freshness_status == "live" else 0.04
+                    elif item.freshness_status == "stale":
+                        adjusted_score -= 0.05
+                        stale_note = "Evidence timestamp may be outdated relative to current live information."
+                        if stale_note not in item.limitations:
+                            item.limitations.append(stale_note)
+                    elif item.source_type == "platform_knowledge_base" and has_fresh_live_web:
+                        effective_kb_dt = item_dt or kb_baseline_dt
+                        if newest_live_web_dt is None or effective_kb_dt is None or effective_kb_dt < newest_live_web_dt:
+                            item.freshness_status = "stale"
+                            item.freshness_score = 0.45
+                            adjusted_score -= 0.05
+                            kb_stale_note = (
+                                "Curated KB entry predates newer official website evidence for a time-sensitive query."
+                            )
+                            if kb_stale_note not in item.limitations:
+                                item.limitations.append(kb_stale_note)
+                else:
+                    if has_live_web and item.source_type == "platform_knowledge_base" and not item.route_only:
+                        adjusted_score += 0.02
+                    elif item.source_type == "official_website" and item.freshness_status == "stale":
+                        adjusted_score -= 0.02
+
+                if item.route_only and not is_nav_query and has_full_content_peer and has_live_web:
+                    adjusted_score -= 0.05
+                    adjusted_score = min(adjusted_score, 0.54)
+                elif item.route_only and is_nav_query and item.source_url and has_live_web:
+                    adjusted_score += 0.02
+
+            score = round(min(1.0, max(0.0, adjusted_score)), 4)
 
             if lexical_cov == 0.0 and item.original_similarity < 0.38:
                 item.relevance_label = "IRRELEVANT"
@@ -1182,22 +1568,35 @@ class EvidenceEvaluator:
                     f"{', '.join(item.injection_signals)}]"
                 ).strip()
 
-        # Sort candidates before duplicate/contradiction checks using source-safe ordering:
-        # hybrid fusion_score (if hybrid) else relevance_score then negative original_rank.
-        items.sort(
-            key=lambda it: (
-                it.relevance_label not in ("IRRELEVANT", "INSUFFICIENT"),
-                it.fusion_score if it.fusion_score is not None else 0.0,
-                it.relevance_score,
-                -it.original_rank,
-            ),
-            reverse=True,
-        )
+        # Sort candidates before duplicate/contradiction checks using relevance/freshness/completeness
+        # when official_website participates, while preserving baseline hybrid sort otherwise.
+        if has_live_web:
+            items.sort(
+                key=lambda it: (
+                    it.relevance_label not in ("IRRELEVANT", "INSUFFICIENT"),
+                    it.relevance_score,
+                    float(it.freshness_score or 0.0) if is_freshness_query else 0.0,
+                    not it.route_only if not is_nav_query else True,
+                    it.fusion_score if it.fusion_score is not None else 0.0,
+                    -it.original_rank,
+                ),
+                reverse=True,
+            )
+        else:
+            items.sort(
+                key=lambda it: (
+                    it.relevance_label not in ("IRRELEVANT", "INSUFFICIENT"),
+                    it.fusion_score if it.fusion_score is not None else 0.0,
+                    it.relevance_score,
+                    -it.original_rank,
+                ),
+                reverse=True,
+            )
 
         # Refresh aligned content token sets after sort
         sorted_tokens = [_tokenize(it.content or "") for it in items]
 
-        # Duplicate detection (skip conflicting pairs so contradictions stay preserved)
+        # Cross-source and within-source duplicate detection (preserve conflicting or complementary facts)
         for i in range(len(items)):
             canon = items[i]
             if canon.relevance_label in ("IRRELEVANT", "INSUFFICIENT", "DUPLICATE"):
@@ -1206,10 +1605,9 @@ class EvidenceEvaluator:
                 other = items[j]
                 if other.relevance_label in ("IRRELEVANT", "INSUFFICIENT", "DUPLICATE"):
                     continue
-                if canon.source_type != other.source_type:
-                    continue
                 same_kb_record = (
                     canon.source_type == "platform_knowledge_base"
+                    and other.source_type == "platform_knowledge_base"
                     and bool(canon.record_id and canon.record_id == other.record_id)
                 )
                 canon_ctx = " ".join(p for p in (canon.title, canon.section, canon.filename) if p)
@@ -1230,11 +1628,51 @@ class EvidenceEvaluator:
                     continue
                 norm_a = " ".join((canon.content or "").lower().split())
                 norm_b = " ".join((other.content or "").lower().split())
-                jac = _jaccard_similarity(sorted_tokens[i], sorted_tokens[j])
-                if norm_a == norm_b or jac >= self.duplicate_threshold:
-                    other.relevance_label = "DUPLICATE"
-                    other.duplicate_of_id = canon.evidence_id
-                    other.explanation = f"Duplicate or near-identical content of {canon.evidence_id}."
+                toks_a = set(sorted_tokens[i])
+                toks_b = set(sorted_tokens[j])
+                jac = _jaccard_similarity(toks_a, toks_b)
+                is_dup = norm_a == norm_b or jac >= self.duplicate_threshold
+
+                if not is_dup and canon.source_type != other.source_type and min(len(toks_a), len(toks_b)) >= 5:
+                    overlap_smaller = len(toks_a & toks_b) / min(len(toks_a), len(toks_b))
+                    novel_a = len(toks_a - toks_b)
+                    novel_b = len(toks_b - toks_a)
+                    if (
+                        overlap_smaller >= 0.85
+                        and min(novel_a, novel_b) <= 2
+                        and not _shorter_has_novel_numbers(canon.content, other.content, toks_a, toks_b)
+                    ):
+                        is_dup = True
+
+                if is_dup:
+                    if canon.source_type != other.source_type and (
+                        _duplicate_priority_key(other, is_freshness_query=is_freshness_query)
+                        > _duplicate_priority_key(canon, is_freshness_query=is_freshness_query)
+                    ):
+                        winner, loser = other, canon
+                    else:
+                        winner, loser = canon, other
+
+                    winner_ref = _resolve_source_ref(winner)
+                    loser_ref = _resolve_source_ref(loser)
+                    for ref in (winner_ref, loser_ref, *loser.supporting_sources):
+                        if ref not in winner.supporting_sources:
+                            winner.supporting_sources.append(ref)
+                    if loser.evidence_id not in winner.supporting_evidence_refs:
+                        winner.supporting_evidence_refs.append(loser.evidence_id)
+                    for ref_id in loser.supporting_evidence_refs:
+                        if ref_id != winner.evidence_id and ref_id not in winner.supporting_evidence_refs:
+                            winner.supporting_evidence_refs.append(ref_id)
+
+                    loser.relevance_label = "DUPLICATE"
+                    loser.duplicate_of_id = winner.evidence_id
+                    loser.explanation = f"Duplicate or near-identical content of {winner.evidence_id}."
+
+                    if winner is other:
+                        for prev in items[:j]:
+                            if prev.duplicate_of_id == canon.evidence_id:
+                                prev.duplicate_of_id = winner.evidence_id
+                        break
 
         # Contradiction detection across usable items
         contradiction_pairs: List[Dict[str, str]] = []
@@ -1305,6 +1743,8 @@ class EvidenceEvaluator:
     ) -> LLMGenerationRequest:
         evidence_blocks: List[str] = []
         for it in items:
+            if it.validation_status in ("invalid_provenance", "unauthorized_internops"):
+                continue
             safe_snippet = sanitize_untrusted_evidence_for_prompt(it.content)[:900]
             evidence_blocks.append(
                 f'<untrusted_evidence id="{it.evidence_id}" source="{it.source_type}" '
@@ -1353,6 +1793,8 @@ class EvidenceEvaluator:
                 # Reject hallucinated evidence IDs strictly
                 continue
             item = by_id[eid]
+            if item.validation_status in ("invalid_provenance", "unauthorized_internops"):
+                continue
 
             prev_label = item.relevance_label
             raw_label = str(entry.get("relevance_label") or "").strip().upper()
@@ -1409,6 +1851,8 @@ class EvidenceEvaluator:
         *,
         use_llm: Optional[bool] = None,
         llm_router: Optional[FallbackLLMRouter] = None,
+        auth_context: Optional[TrustedAuthContext] = None,
+        enforce_internops_auth: bool = False,
     ) -> EvidenceEvaluationResult:
         """
         Evaluates all evidence in a Phase 8 `RetrievalResult`.
@@ -1463,6 +1907,50 @@ class EvidenceEvaluator:
             )
 
         items = self._build_initial_items(retrieval_result)
+        has_auth_error = any(
+            err.category == "auth" or err.code in AUTH_DENIAL_ERROR_CODES for err in errors
+        )
+        if auth_context is not None:
+            auth_ok, auth_err = has_valid_trusted_auth(auth_context, require_session=False)
+            if not auth_ok:
+                has_auth_error = True
+                errors.append(
+                    EvaluationErrorDetail(
+                        code="MISSING_AUTH_CONTEXT",
+                        stage="validation",
+                        category="auth",
+                        message=sanitize_error_text(auth_err or "Invalid authentication context."),
+                    )
+                )
+        block_private_internops = has_auth_error or (enforce_internops_auth and auth_context is None)
+        if block_private_internops and items:
+            blocked_internops = 0
+            for item in items:
+                if item.source_type == "platform_knowledge_base" and is_private_internops_evidence(
+                    record_id=item.record_id,
+                    product_key=item.product_key,
+                    source_url=item.source_url,
+                    metadata=item.metadata,
+                ):
+                    item.validation_status = "unauthorized_internops"
+                    item.relevance_label = "INSUFFICIENT"
+                    item.relevance_score = 0.0
+                    item.freshness_status = "rejected"
+                    item.freshness_score = 0.0
+                    item.explanation = (
+                        "Restricted authenticated InternOps evidence excluded because verified authorization is missing."
+                    )
+                    blocked_internops += 1
+            if blocked_internops > 0 and not any(e.code in AUTH_DENIAL_ERROR_CODES for e in errors):
+                errors.append(
+                    EvaluationErrorDetail(
+                        code="UNAUTHORIZED_INTERNOPS",
+                        stage="validation",
+                        category="auth",
+                        message="Restricted InternOps evidence requires verified authentication context.",
+                    )
+                )
+
         if not items:
             reason = (
                 "Retrieval failed without usable evidence."
@@ -1494,7 +1982,9 @@ class EvidenceEvaluator:
         eval_model: Optional[str] = None
         routing_meta = None
 
-        if should_call_llm:
+        if should_call_llm and any(
+            it.validation_status not in ("invalid_provenance", "unauthorized_internops") for it in items
+        ):
             active_router = router or FallbackLLMRouter()
             req = self._build_llm_request(norm_query, items)
             router_res = active_router.generate(req)
@@ -1548,7 +2038,16 @@ class EvidenceEvaluator:
         insufficient = usable_count == 0
         insufficient_reason = None
         if insufficient:
-            insufficient_reason = "All retrieved evidence was irrelevant or insufficient to answer reliably."
+            if any(it.validation_status == "unauthorized_internops" for it in items):
+                insufficient_reason = (
+                    "Authorization check blocked restricted authenticated InternOps evidence."
+                )
+            elif any(it.validation_status == "invalid_provenance" for it in items):
+                insufficient_reason = (
+                    "All retrieved evidence was untrusted, invalid, irrelevant, or insufficient to answer reliably."
+                )
+            else:
+                insufficient_reason = "All retrieved evidence was irrelevant or insufficient to answer reliably."
 
         evaluation_success = (not llm_fallback_failed) and retrieval_result.retrieval_success
         return EvidenceEvaluationResult(

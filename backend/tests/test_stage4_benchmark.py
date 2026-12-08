@@ -39,6 +39,7 @@ from backend.generation.models import (
     RetrievedSourceReference,
     ValidatedCitation,
 )
+from backend.retrieval.auth import TestingAuthProvider
 from backend.retrieval.context_builder import ContextBuilder
 from backend.retrieval.evidence_evaluator import EvidenceEvaluator
 from backend.retrieval.models import PlatformChunkEvidence, RetrievalResult
@@ -310,6 +311,7 @@ def test_isolated_full_kb_benchmark_reproducibility_and_reports(tmp_path: Path):
     kb_hash_before = hashlib.sha256(KB_SOURCE_PATH.read_bytes()).hexdigest()
 
     # Run deterministic offline subset across representative categories twice and confirm reproducibility
+    bench_auth = TestingAuthProvider().authenticate(user_id="stage4_benchmark_eval", session_id="bench_s1")
     rep1 = run_stage4_benchmark(
         max_cases=8,
         categories=["direct_factual", "unanswerable"],
@@ -317,6 +319,7 @@ def test_isolated_full_kb_benchmark_reproducibility_and_reports(tmp_path: Path):
         include_provider_eval=True,
         provider_eval_max_cases=2,
         live=False,
+        auth_context=bench_auth,
     )
     rep2 = run_stage4_benchmark(
         max_cases=8,
@@ -325,6 +328,7 @@ def test_isolated_full_kb_benchmark_reproducibility_and_reports(tmp_path: Path):
         include_provider_eval=True,
         provider_eval_max_cases=2,
         live=False,
+        auth_context=bench_auth,
     )
 
     assert rep1.execution_mode == "offline_mocked"

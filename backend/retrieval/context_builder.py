@@ -105,6 +105,8 @@ class ContextBuilder:
                 _PRIORITY_ORDER.get(it.relevance_label, 9),
                 -it.relevance_score,
                 -(it.fusion_score if it.fusion_score is not None else 0.0),
+                it.route_only,
+                -float(it.freshness_score or 0.0),
                 it.original_rank,
             ),
         )
@@ -144,7 +146,9 @@ class ContextBuilder:
         usable: List[EvaluatedEvidence] = []
 
         for it in evaluation.evaluated_items:
-            if it.relevance_label == "IRRELEVANT":
+            if it.validation_status in ("invalid_provenance", "unauthorized_internops"):
+                excluded_insufficient += 1
+            elif it.relevance_label == "IRRELEVANT":
                 filtered_irrelevant += 1
             elif it.relevance_label == "DUPLICATE":
                 removed_duplicate += 1
@@ -185,21 +189,53 @@ class ContextBuilder:
                 success=False if (evaluation.degraded_mode or evaluation.needs_clarification) else True,
             )
 
-        # Build selection queue guaranteeing hybrid source balance & paired contradictions
+        # Build selection queue guaranteeing multi-source balance & paired contradictions
         ordered_candidates: List[EvaluatedEvidence] = []
         seen_eids: Set[str] = set()
         hybrid_balance_enforced = False
 
-        if evaluation.retrieval_scope == "hybrid" and self.hybrid_min_per_source > 0:
+        if self.hybrid_min_per_source > 0:
             up_pool = [it for it in usable_sorted if it.source_type == "uploaded_document"]
             kb_pool = [it for it in usable_sorted if it.source_type == "platform_knowledge_base"]
-            if up_pool and kb_pool:
+            web_pool = [it for it in usable_sorted if it.source_type == "official_website"]
+
+            def _is_strong_secondary(it: EvaluatedEvidence) -> bool:
+                return (
+                    it.relevance_label in ("HIGHLY_RELEVANT", "RELEVANT", "CONTRADICTORY")
+                    or it.relevance_score >= 0.36
+                )
+
+            if evaluation.retrieval_scope == "hybrid" and up_pool and kb_pool:
                 hybrid_balance_enforced = True
-                for pool in (up_pool, kb_pool):
+                pools: List[List[EvaluatedEvidence]] = [up_pool, kb_pool]
+                strong_web = [it for it in web_pool if _is_strong_secondary(it)]
+                if strong_web:
+                    pools.append(strong_web)
+                for pool in pools:
                     for it in pool[: self.hybrid_min_per_source]:
                         if it.evidence_id not in seen_eids:
                             seen_eids.add(it.evidence_id)
                             ordered_candidates.append(it)
+            elif web_pool:
+                strong_up = [it for it in up_pool if _is_strong_secondary(it)]
+                strong_kb = [it for it in kb_pool if _is_strong_secondary(it)]
+                strong_web = [it for it in web_pool if _is_strong_secondary(it)]
+                active_pools = [p for p in (strong_up, strong_kb, strong_web) if p]
+                if len(active_pools) >= 2:
+                    hybrid_balance_enforced = True
+                    # Reserve balanced slots led by highest-scoring source order first.
+                    active_pools.sort(
+                        key=lambda pool: (
+                            _PRIORITY_ORDER.get(pool[0].relevance_label, 9),
+                            -pool[0].relevance_score,
+                            pool[0].route_only,
+                        )
+                    )
+                    for pool in active_pools:
+                        for it in pool[: self.hybrid_min_per_source]:
+                            if it.evidence_id not in seen_eids:
+                                seen_eids.add(it.evidence_id)
+                                ordered_candidates.append(it)
 
         by_id = {it.evidence_id: it for it in usable_sorted}
         for it in usable_sorted:
@@ -273,6 +309,17 @@ class ContextBuilder:
                     contradiction_refs=[r for r in it.contradiction_refs if r in selected_ids],
                     injection_detected=it.injection_detected,
                     metadata=dict(it.metadata),
+                    source_url=it.source_url,
+                    hostname=it.hostname,
+                    published_at=it.published_at,
+                    retrieved_at=it.retrieved_at,
+                    cache_hit=it.cache_hit,
+                    freshness_status=it.freshness_status,
+                    freshness_score=it.freshness_score,
+                    authority_tier=it.authority_tier,
+                    validation_status=it.validation_status,
+                    supporting_sources=list(it.supporting_sources),
+                    supporting_evidence_refs=list(it.supporting_evidence_refs),
                 )
             )
             citations.append(
@@ -292,6 +339,16 @@ class ContextBuilder:
                     route_only=it.route_only,
                     interactions_pending=it.interactions_pending,
                     limitations=list(it.limitations),
+                    hostname=it.hostname,
+                    published_at=it.published_at,
+                    retrieved_at=it.retrieved_at,
+                    cache_hit=it.cache_hit,
+                    freshness_status=it.freshness_status,
+                    freshness_score=it.freshness_score,
+                    authority_tier=it.authority_tier,
+                    validation_status=it.validation_status,
+                    supporting_sources=list(it.supporting_sources),
+                    supporting_evidence_refs=list(it.supporting_evidence_refs),
                 )
             )
 

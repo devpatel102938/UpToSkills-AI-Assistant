@@ -20,13 +20,21 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from backend import config as _cfg
 from backend.ingestion.metadata import MetadataManager
 from backend.query import QueryAnalysisResult, QueryUnderstandingEngine
-from backend.retrieval.auth import AuthenticationError, AuthorizationError, TrustedAuthContext, validate_trusted_auth
+from backend.retrieval.auth import (
+    AuthenticationError,
+    AuthorizationError,
+    TrustedAuthContext,
+    has_valid_trusted_auth,
+    is_private_internops_evidence,
+    validate_trusted_auth,
+)
 from backend.retrieval.embeddings import (
     EmbeddingDimensionMismatchError,
     QueryEmbeddingError,
     QueryEmbeddingService,
 )
 from backend.retrieval.models import (
+    LiveWebChunkEvidence,
     MergedEvidenceRef,
     PlatformChunkEvidence,
     RequestedScope,
@@ -49,10 +57,11 @@ def build_rrf_merge_index(
     uploaded_results: Sequence[UploadedChunkEvidence],
     platform_results: Sequence[PlatformChunkEvidence],
     *,
+    live_web_results: Sequence[LiveWebChunkEvidence] = (),
     rrf_k: int = 60,
 ) -> List[MergedEvidenceRef]:
     """
-    Combines provenance references across both sources using Reciprocal Rank
+    Combines provenance references across active sources using Reciprocal Rank
     Fusion (`1 / (rrf_k + rank)`), never comparing raw distances across
     different collections directly and never mutating source evidence lists.
     """
@@ -83,10 +92,101 @@ def build_rrf_merge_index(
                 fusion_score=round(1.0 / (rrf_k + hit.rank), 6),
             )
         )
+    for hit in live_web_results:
+        collection_name = str(
+            (hit.retrieval_metadata or {}).get("collection") or "official_website"
+        )
+        refs.append(
+            MergedEvidenceRef(
+                rank=1,
+                source_type="official_website",
+                collection=collection_name,
+                item_id=hit.source_url or hit.hostname or hit.chunk_id,
+                chunk_id=hit.chunk_id,
+                similarity=hit.similarity,
+                distance=hit.distance,
+                fusion_score=round(1.0 / (rrf_k + hit.rank), 6),
+            )
+        )
     refs.sort(key=lambda r: (r.fusion_score, r.similarity), reverse=True)
     for idx, ref in enumerate(refs, start=1):
         ref.rank = idx
     return refs
+
+
+def merge_web_evidence_into_retrieval_result(
+    retrieval_result: RetrievalResult,
+    web_evidence: Optional[Union[Sequence[LiveWebChunkEvidence], Any]],
+    *,
+    rrf_k: int = 60,
+) -> RetrievalResult:
+    """
+    Safely merges approved live official-website evidence into a Phase 8
+    `RetrievalResult` without mutating KB/uploaded evidence or bypassing
+    `uploaded_documents` authorization boundaries.
+    """
+    if retrieval_result.retrieval_scope == "uploaded_documents":
+        return retrieval_result
+
+    raw_hits: Sequence[LiveWebChunkEvidence]
+    decision_reason: Optional[str] = None
+    if web_evidence is None:
+        raw_hits = ()
+    elif hasattr(web_evidence, "live_web_results"):
+        raw_hits = list(getattr(web_evidence, "live_web_results") or ())
+        decision = getattr(web_evidence, "decision", None)
+        if decision is not None:
+            decision_reason = getattr(decision, "reason", None)
+    else:
+        raw_hits = list(web_evidence)
+
+    merged_web: List[LiveWebChunkEvidence] = []
+    seen_keys: set[Tuple[str, str]] = set()
+    for hit in list(retrieval_result.live_web_results) + list(raw_hits):
+        if getattr(hit, "freshness_status", None) == "rejected":
+            continue
+        if not (hit.content or "").strip():
+            continue
+        key = (hit.source_url, hit.chunk_id)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        merged_web.append(hit)
+
+    merge_index = build_rrf_merge_index(
+        retrieval_result.uploaded_document_results,
+        retrieval_result.platform_results,
+        live_web_results=merged_web,
+        rrf_k=rrf_k,
+    )
+    has_auth_error = any(e.source == "auth" for e in retrieval_result.errors)
+    total_results = (
+        len(retrieval_result.uploaded_document_results)
+        + len(retrieval_result.platform_results)
+        + len(merged_web)
+    )
+    metrics = dict(retrieval_result.metrics or {})
+    metrics["live_web_result_count"] = len(merged_web)
+    metrics["live_web_merged"] = bool(merged_web)
+    if decision_reason is not None:
+        metrics["live_web_decision_reason"] = str(decision_reason)
+
+    return retrieval_result.model_copy(
+        update={
+            "live_web_results": merged_web,
+            "hybrid_merge_index": merge_index,
+            "total_results": total_results,
+            "retrieval_success": bool(
+                retrieval_result.retrieval_success
+                or (len(merged_web) > 0 and not has_auth_error)
+            ),
+            "needs_clarification": (
+                False if (len(merged_web) > 0 and not has_auth_error)
+                else retrieval_result.needs_clarification
+            ),
+            "metrics": metrics,
+        }
+    )
 
 
 class SemanticRetrievalEngine:
@@ -238,9 +338,34 @@ class SemanticRetrievalEngine:
                 metrics={"total_latency_ms": round((time.perf_counter() - t_total_start) * 1000.0, 2)},
             )
 
-        # 4. Enforce fail-closed auth BEFORE embedding when uploaded data is in scope
+        # 4. Enforce fail-closed auth BEFORE embedding when uploaded data or private InternOps is in scope
         needs_upload_branch = decision.retrieval_scope in ("uploaded_documents", "hybrid")
         require_session = bool(isinstance(req.session_id, str) and req.session_id.strip())
+        internops_auth_ok, internops_auth_err = has_valid_trusted_auth(auth_context, require_session=False)
+        targeted_private_internops_ids = [
+            rid for rid in decision.candidate_record_ids if is_private_internops_evidence(record_id=rid)
+        ]
+        targets_private_internops_only = (
+            bool(decision.candidate_record_ids)
+            and len(targeted_private_internops_ids) == len(decision.candidate_record_ids)
+        )
+        effective_candidate_record_ids = [
+            rid
+            for rid in decision.candidate_record_ids
+            if internops_auth_ok or not is_private_internops_evidence(record_id=rid)
+        ]
+        effective_candidate_record_groups = [
+            grp
+            for grp in (
+                [
+                    rid
+                    for rid in group
+                    if internops_auth_ok or not is_private_internops_evidence(record_id=rid)
+                ]
+                for group in decision.candidate_record_groups
+            )
+            if grp
+        ]
         if needs_upload_branch:
             try:
                 validate_trusted_auth(auth_context, require_session=require_session)
@@ -253,7 +378,7 @@ class SemanticRetrievalEngine:
                     retrieval_scope=decision.retrieval_scope,
                     retrieval_success=False,
                     product_domains=list(decision.candidate_domains),
-                    candidate_record_ids=list(decision.candidate_record_ids),
+                    candidate_record_ids=effective_candidate_record_ids,
                     relation_kind=decision.relation_kind,
                     scope_reason=decision.selection_reason,
                     errors=[
@@ -265,6 +390,31 @@ class SemanticRetrievalEngine:
                     ],
                     metrics={"total_latency_ms": round((time.perf_counter() - t_total_start) * 1000.0, 2)},
                 )
+        if targets_private_internops_only and not internops_auth_ok:
+            denied_msg = (
+                internops_auth_err
+                or "Verified authentication context is required to access private InternOps information."
+            )
+            if raise_on_security_error:
+                raise AuthorizationError(denied_msg)
+            return RetrievalResult(
+                query=p7.original_query,
+                normalized_query=p7.normalized_query,
+                retrieval_scope=decision.retrieval_scope,
+                retrieval_success=False,
+                product_domains=list(decision.candidate_domains),
+                candidate_record_ids=[],
+                relation_kind=decision.relation_kind,
+                scope_reason=decision.selection_reason,
+                errors=[
+                    RetrievalErrorDetail(
+                        code="MISSING_AUTH_CONTEXT",
+                        source="auth",
+                        message=denied_msg,
+                    )
+                ],
+                metrics={"total_latency_ms": round((time.perf_counter() - t_total_start) * 1000.0, 2)},
+            )
 
         # 5. Compute shared normalized 384-d query embedding once
         try:
@@ -378,12 +528,46 @@ class SemanticRetrievalEngine:
                     query_embedding=query_vector,
                     top_k=branch_k,
                     product_filters=decision.product_filters,
-                    candidate_record_ids=decision.candidate_record_ids,
-                    candidate_record_groups=decision.candidate_record_groups,
+                    candidate_record_ids=effective_candidate_record_ids,
+                    candidate_record_groups=effective_candidate_record_groups,
                     relation_kind=decision.relation_kind,
                     min_similarity=req.min_similarity_platform,
                 )
                 platform_ok = True
+                if not internops_auth_ok and platform_results:
+                    filtered_platform: List[PlatformChunkEvidence] = []
+                    blocked_private_hits = 0
+                    for hit in platform_results:
+                        if is_private_internops_evidence(
+                            record_id=hit.record_id,
+                            product_key=hit.product_key,
+                            source_url=hit.source_url,
+                            metadata=hit.metadata,
+                        ):
+                            blocked_private_hits += 1
+                            continue
+                        filtered_platform.append(hit)
+                    if blocked_private_hits > 0:
+                        platform_results = [
+                            hit.model_copy(update={"rank": idx})
+                            for idx, hit in enumerate(filtered_platform, start=1)
+                        ]
+                        if len(platform_results) == 0 or len(targeted_private_internops_ids) > 0:
+                            denied_msg = (
+                                internops_auth_err
+                                or "Verified authentication context is required to access private InternOps information."
+                            )
+                            if raise_on_security_error:
+                                raise AuthorizationError(denied_msg)
+                            if len(platform_results) == 0:
+                                platform_ok = False
+                            errors.append(
+                                RetrievalErrorDetail(
+                                    code="MISSING_AUTH_CONTEXT",
+                                    source="auth",
+                                    message=denied_msg,
+                                )
+                            )
             except PlatformKBRetrievalError as exc:
                 errors.append(
                     RetrievalErrorDetail(
@@ -441,7 +625,7 @@ class SemanticRetrievalEngine:
             partial_failure=partial_failure,
             needs_clarification=False,
             product_domains=list(decision.candidate_domains),
-            candidate_record_ids=list(decision.candidate_record_ids),
+            candidate_record_ids=effective_candidate_record_ids,
             relation_kind=decision.relation_kind,
             route_only_records=route_only_records,
             interactions_pending_records=interactions_pending_records,

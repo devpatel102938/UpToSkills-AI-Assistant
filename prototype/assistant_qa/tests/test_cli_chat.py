@@ -229,7 +229,14 @@ def test_local_adapter_distinguishes_provider_latency_and_preserves_fail_closed_
     full_kb = json.loads(KB_SOURCE_PATH.read_text(encoding="utf-8"))
     subset = dict(full_kb)
     subset["products"] = [
-        {**prod, "records": [r for r in prod.get("records", []) if r.get("record_id") == "INTERNOPS-TASKS-001"]}
+        {
+            **prod,
+            "records": [
+                r
+                for r in prod.get("records", [])
+                if r.get("record_id") in {"INTERNOPS-TASKS-001", "UPT-DISCOVER-001"}
+            ],
+        }
         for prod in full_kb.get("products", [])
     ]
     sub_json = tmp_path / "subset.json"
@@ -270,7 +277,7 @@ def test_local_adapter_distinguishes_provider_latency_and_preserves_fail_closed_
                     provider_options={
                         "mock_handler": lambda req, s: json.dumps(
                             {
-                                "answer": "Check Task Workspace on the InternOps Tasks page [C1].",
+                                "answer": "Explore internship tracks on UpToSkills Discover Internships [C1].",
                                 "cited_ids": ["C1"],
                                 "limitations": [],
                                 "unverified_aspects": [],
@@ -291,19 +298,38 @@ def test_local_adapter_distinguishes_provider_latency_and_preserves_fail_closed_
     )
     adapter = LocalAssistantAdapter(orchestrator=orch)
 
-    # 1. Valid KB question distinguishes provider latency vs orchestrator pipeline latency
+    # 1. Valid public KB question distinguishes provider latency vs orchestrator pipeline latency
     res_kb, wall_kb = cli_chat.process_question(
         adapter,
-        "Where can I find my assigned tasks in InternOps?",
+        "How do I discover internships on UpToSkills?",
         scope="auto",
         top_k=5,
     )
     assert res_kb.success is True
     assert res_kb.pipeline_latency_ms >= res_kb.provider_info.latency_ms
-    formatted_kb = cli_chat.format_cli_turn("Where can I find my assigned tasks in InternOps?", res_kb, cli_wall_ms=wall_kb)
-    assert "INTERNOPS-TASKS-001" in formatted_kb
+    formatted_kb = cli_chat.format_cli_turn("How do I discover internships on UpToSkills?", res_kb, cli_wall_ms=wall_kb)
+    assert "UPT-DISCOVER-001" in formatted_kb
     assert "Provider Latency" in formatted_kb
     assert "Total Response Latency" in formatted_kb
+
+    # 1b. Unauthenticated private InternOps question fails closed with MISSING_AUTH_CONTEXT
+    res_internops_denied, wall_internops_denied = cli_chat.process_question(
+        adapter,
+        "Where can I find my assigned tasks in InternOps?",
+        scope="auto",
+        top_k=5,
+    )
+    assert res_internops_denied.citations == []
+    assert any(err.code == "MISSING_AUTH_CONTEXT" for err in res_internops_denied.errors)
+    assert res_internops_denied.provider_info.provider is None
+    assert res_internops_denied.provider_info.latency_ms == 0.0
+    formatted_internops_denied = cli_chat.format_cli_turn(
+        "Where can I find my assigned tasks in InternOps?",
+        res_internops_denied,
+        cli_wall_ms=wall_internops_denied,
+    )
+    assert "MISSING_AUTH_CONTEXT" in formatted_internops_denied
+    assert "internops.uptoskills.com/tasks" not in formatted_internops_denied
 
     # 2. Private uploaded-doc cue under `auto` scope still enforces fail-closed MISSING_AUTH_CONTEXT
     res_auth, wall_auth = cli_chat.process_question(

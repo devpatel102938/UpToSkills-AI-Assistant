@@ -14,8 +14,11 @@ Security invariants:
 from __future__ import annotations
 
 import os
+import posixpath
+import re
 from abc import ABC, abstractmethod
 from typing import Any, Mapping, Optional, Tuple
+from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
@@ -247,3 +250,111 @@ def validate_trusted_auth(
     if require_session and not (auth_context.session_id and auth_context.session_id.strip()):
         raise AuthorizationError("A verified session_id is required for session-scoped access.")
     return auth_context
+
+
+PUBLIC_INTERNOPS_RECORD_IDS = frozenset({"INTERNOPS-PORTAL-001"})
+AUTH_DENIAL_ERROR_CODES = frozenset(
+    {
+        "MISSING_AUTH_CONTEXT",
+        "UNAUTHORIZED_DOCUMENT",
+        "UNAUTHORIZED_INTERNOPS",
+        "AUTH_REQUIRED",
+    }
+)
+_INTERNOPS_HOST = "internops.uptoskills.com"
+_INTERNOPS_PUBLIC_ENTRY_PATHS = frozenset({"", "/"})
+
+
+def has_valid_trusted_auth(
+    auth_context: Optional[TrustedAuthContext],
+    *,
+    require_session: bool = False,
+) -> Tuple[bool, Optional[str]]:
+    """Non-throwing helper validating a server-sealed `TrustedAuthContext`."""
+    try:
+        validate_trusted_auth(auth_context, require_session=require_session)
+        return True, None
+    except (AuthenticationError, AuthorizationError) as exc:
+        return False, str(exc)
+
+
+def _normalize_internops_path(raw_path: str) -> str:
+    decoded = unquote(raw_path or "/").replace("\\", "/")
+    segments = [seg for seg in decoded.split("/") if seg not in ("", ".")]
+    norm = posixpath.normpath("/" + "/".join(segments))
+    if not norm.startswith("/"):
+        norm = "/" + norm
+    return "/" if norm == "/." else norm
+
+
+def is_protected_internops_url(raw_url: Optional[str]) -> bool:
+    """
+    Returns True for authenticated InternOps workspace URLs or routes
+    (`https://internops.uptoskills.com/<path != />` or `/internops/...`),
+    while leaving the public entry shell `https://internops.uptoskills.com/` allowed.
+    """
+    if not raw_url or not isinstance(raw_url, str):
+        return False
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return False
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError:
+        return bool(re.search(r"internops\.uptoskills\.com/", cleaned, re.IGNORECASE))
+
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    norm_path = _normalize_internops_path(parsed.path).lower()
+    if host == _INTERNOPS_HOST:
+        return norm_path not in _INTERNOPS_PUBLIC_ENTRY_PATHS
+    if not host and (norm_path == "/internops" or norm_path.startswith("/internops/")):
+        return True
+    return False
+
+
+def is_private_internops_evidence(
+    *,
+    source_type: Optional[str] = None,
+    record_id: Optional[str] = None,
+    product_key: Optional[str] = None,
+    source_url: Optional[str] = None,
+    metadata: Optional[Mapping[str, Any]] = None,
+) -> bool:
+    """
+    Identifies private/authenticated InternOps workspace evidence across KB chunks,
+    citations, and URLs, keeping only the public entry record `INTERNOPS-PORTAL-001`
+    and `https://internops.uptoskills.com/` unrestricted.
+    """
+    if source_type == "uploaded_document":
+        return False
+
+    if is_protected_internops_url(source_url):
+        return True
+
+    meta = metadata or {}
+    meta_url = meta.get("source_url")
+    if isinstance(meta_url, str) and is_protected_internops_url(meta_url):
+        return True
+
+    rid = (record_id or str(meta.get("record_id") or "")).strip().upper()
+    if rid:
+        if rid in PUBLIC_INTERNOPS_RECORD_IDS:
+            return False
+        if rid.startswith("INTERNOPS-"):
+            return True
+
+    pkey = (product_key or str(meta.get("product_key") or "")).strip().lower()
+    if pkey == "internops" and rid not in PUBLIC_INTERNOPS_RECORD_IDS:
+        return True
+
+    access_ctx = str(meta.get("access_context") or "").lower()
+    meta_src_type = str(meta.get("source_type") or "").lower()
+    vis = str(meta.get("visibility") or meta.get("access_level") or "").strip().lower()
+    if (
+        "authenticated internops" in access_ctx
+        or meta_src_type == "user_supplied_authenticated_screenshot"
+        or (pkey == "internops" and vis in ("private", "authenticated"))
+    ):
+        return True
+
+    return False
