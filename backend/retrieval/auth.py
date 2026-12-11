@@ -253,6 +253,18 @@ def validate_trusted_auth(
 
 
 PUBLIC_INTERNOPS_RECORD_IDS = frozenset({"INTERNOPS-PORTAL-001"})
+_INTERNOPS_ELIGIBLE_ROLES = frozenset({
+    "intern",
+    "internops",
+    "admin",
+    "student",
+    "faculty",
+    "hr",
+    "corporate",
+    "mentor",
+    "manager",
+    "staff",
+})
 AUTH_DENIAL_ERROR_CODES = frozenset(
     {
         "MISSING_AUTH_CONTEXT",
@@ -265,17 +277,48 @@ _INTERNOPS_HOST = "internops.uptoskills.com"
 _INTERNOPS_PUBLIC_ENTRY_PATHS = frozenset({"", "/"})
 
 
+def resolve_auth_scope(auth_context: Optional[TrustedAuthContext]) -> str:
+    """
+    Resolves effective authorization scope (`'internops'` or `'public'`) strictly
+    from a server-sealed `TrustedAuthContext`. Client-forged, empty, or public-only
+    role contexts always resolve to `'public'`.
+    """
+    if (
+        not isinstance(auth_context, TrustedAuthContext)
+        or not auth_context.auth_verified
+        or not auth_context.is_server_sealed
+    ):
+        return "public"
+    uid = (auth_context.user_id or "").strip()
+    if not uid or uid.lower() in _RESERVED_SENTINELS:
+        return "public"
+    norm_roles = {
+        r.strip().lower()
+        for r in auth_context.roles
+        if isinstance(r, str) and r.strip()
+    }
+    if norm_roles & _INTERNOPS_ELIGIBLE_ROLES:
+        return "internops"
+    return "public"
+
+
 def has_valid_trusted_auth(
     auth_context: Optional[TrustedAuthContext],
     *,
     require_session: bool = False,
+    require_internops_scope: bool = False,
 ) -> Tuple[bool, Optional[str]]:
     """Non-throwing helper validating a server-sealed `TrustedAuthContext`."""
     try:
-        validate_trusted_auth(auth_context, require_session=require_session)
-        return True, None
+        validated = validate_trusted_auth(auth_context, require_session=require_session)
     except (AuthenticationError, AuthorizationError) as exc:
         return False, str(exc)
+    if require_internops_scope and resolve_auth_scope(validated) != "internops":
+        return (
+            False,
+            "Verified account role does not authorize access to private InternOps records.",
+        )
+    return True, None
 
 
 def _normalize_internops_path(raw_path: str) -> str:

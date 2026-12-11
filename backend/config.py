@@ -589,3 +589,103 @@ LIVE_WEB_TTL_STATIC_SECONDS = int(os.getenv("RAG_LIVE_WEB_TTL_STATIC_SECONDS", s
 LIVE_WEB_TTL_EVENTS_SECONDS = int(os.getenv("RAG_LIVE_WEB_TTL_EVENTS_SECONDS", str(2 * 3600)))
 LIVE_WEB_TTL_LATEST_SECONDS = int(os.getenv("RAG_LIVE_WEB_TTL_LATEST_SECONDS", str(20 * 60)))
 LIVE_WEB_STALENESS_DAYS = int(os.getenv("RAG_LIVE_WEB_STALENESS_DAYS", "7"))
+
+
+# Phase 5 (Storage Migration): Controlled Storage Cutover & PostgreSQL / pgvector
+# Remains `"chroma_sqlite"` until live PostgreSQL + pgvector passes acceptance gates.
+SUPPORTED_STORAGE_BACKENDS = ("chroma_sqlite", "postgres_pgvector")
+
+
+def get_storage_backend() -> str:
+    """Returns validated active storage backend ('chroma_sqlite' or 'postgres_pgvector')."""
+    raw = os.getenv("RAG_STORAGE_BACKEND", "chroma_sqlite").strip().lower()
+    if raw in SUPPORTED_STORAGE_BACKENDS:
+        return raw
+    logger.warning(
+        "Unsupported RAG_STORAGE_BACKEND=%r; falling back to 'chroma_sqlite'.",
+        raw,
+    )
+    return "chroma_sqlite"
+
+
+STORAGE_BACKEND = get_storage_backend()
+POSTGRES_SCHEMA = _env_str("RAG_PG_SCHEMA", "rag")
+POSTGRES_SSL_MODE = _env_str("RAG_PG_SSLMODE", "")
+POSTGRES_SSL_ROOT_CERT = (
+    os.getenv("RAG_PG_SSLROOTCERT") or os.getenv("PGSSLROOTCERT") or ""
+).strip()
+POSTGRES_CONNECT_TIMEOUT_SECONDS = int(os.getenv("RAG_PG_CONNECT_TIMEOUT_SECONDS", "5"))
+POSTGRES_STATEMENT_TIMEOUT_MS = int(os.getenv("RAG_PG_STATEMENT_TIMEOUT_MS", "30000"))
+POSTGRES_POOL_MIN_SIZE = int(os.getenv("RAG_PG_POOL_MIN_SIZE", "1"))
+POSTGRES_POOL_MAX_SIZE = int(os.getenv("RAG_PG_POOL_MAX_SIZE", "10"))
+PGVECTOR_INDEX_TYPE = _env_str("RAG_PGVECTOR_INDEX_TYPE", "exact").lower()
+PGVECTOR_HNSW_EF_SEARCH = int(os.getenv("RAG_PGVECTOR_HNSW_EF_SEARCH", "100"))
+PG_ALLOW_UNVERIFIED_TLS_LOCAL = _env_bool("RAG_PG_ALLOW_INSECURE_LOCAL_TLS", False)
+
+
+SUPPORTED_POSTGRES_PURPOSES = ("app", "admin", "migration")
+
+
+def resolve_postgres_dsn_and_params(
+    *,
+    purpose: str = "app",
+) -> Dict[str, object]:
+    """
+    Resolves strictly separated PostgreSQL connection parameters without exposing
+    secret values in logs or errors.
+
+    Purposes:
+      - 'app': Runtime application traffic (`RAG_APP_DATABASE_URL` ONLY; never
+        falls back to `RAG_DATABASE_URL`, `RAG_ADMIN_DATABASE_URL`, or
+        `RAG_MIGRATION_DATABASE_URL`).
+      - 'admin': Administrative DDL / role provisioning (`RAG_ADMIN_DATABASE_URL` ONLY).
+      - 'migration': Schema-ready migration / import / verification using
+        `uptoskills_rag_migrator` (`RAG_MIGRATION_DATABASE_URL` ONLY).
+    """
+    clean_purpose = (purpose or "app").strip().lower()
+    if clean_purpose not in SUPPORTED_POSTGRES_PURPOSES:
+        raise ValueError(
+            f"Unsupported PostgreSQL connection purpose={purpose!r}; "
+            f"expected one of {SUPPORTED_POSTGRES_PURPOSES}."
+        )
+
+    env_var_by_purpose = {
+        "app": "RAG_APP_DATABASE_URL",
+        "admin": "RAG_ADMIN_DATABASE_URL",
+        "migration": "RAG_MIGRATION_DATABASE_URL",
+    }
+    dsn_env_var = env_var_by_purpose[clean_purpose]
+    dsn = (os.getenv(dsn_env_var) or "").strip()
+
+    return {
+        "purpose": clean_purpose,
+        "dsn_env_var": dsn_env_var,
+        "dsn": dsn,
+        "host": "",
+        "port": 5432,
+        "dbname": "",
+        "user": "",
+        "password": "",
+        "schema": _env_str("RAG_PG_SCHEMA", "rag"),
+        "sslmode": _env_str("RAG_PG_SSLMODE", ""),
+        "sslrootcert": (
+            os.getenv("RAG_PG_SSLROOTCERT") or os.getenv("PGSSLROOTCERT") or ""
+        ).strip(),
+        "connect_timeout_raw": (
+            os.getenv("RAG_PG_CONNECT_TIMEOUT_SECONDS")
+            or str(POSTGRES_CONNECT_TIMEOUT_SECONDS)
+        ).strip(),
+        "statement_timeout_ms_raw": (
+            os.getenv("RAG_PG_STATEMENT_TIMEOUT_MS")
+            or str(POSTGRES_STATEMENT_TIMEOUT_MS)
+        ).strip(),
+        "pool_min_size_raw": (
+            os.getenv("RAG_PG_POOL_MIN_SIZE") or str(POSTGRES_POOL_MIN_SIZE)
+        ).strip(),
+        "pool_max_size_raw": (
+            os.getenv("RAG_PG_POOL_MAX_SIZE") or str(POSTGRES_POOL_MAX_SIZE)
+        ).strip(),
+        "pool_timeout_raw": (
+            os.getenv("RAG_PG_POOL_TIMEOUT_SECONDS") or ""
+        ).strip(),
+    }

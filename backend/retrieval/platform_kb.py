@@ -25,6 +25,7 @@ from backend.config import (
     KB_STRONG_SIMILARITY,
 )
 from backend.retrieval._chroma import get_persistent_chroma_client
+from backend.retrieval.auth import AuthenticationError, AuthorizationError, TrustedAuthContext, validate_trusted_auth
 from backend.retrieval.models import PlatformChunkEvidence
 
 logger = logging.getLogger("rag.retrieval.platform_kb")
@@ -232,17 +233,41 @@ class PlatformKBRetriever:
         chroma_client: Optional[Any] = None,
         min_similarity: Optional[float] = None,
         strong_similarity: Optional[float] = None,
+        *,
+        storage_backend: Optional[str] = None,
+        pg_kb_store: Optional[Any] = None,
+        pg_db: Optional[Any] = None,
     ) -> None:
+        from backend.storage.factory import resolve_storage_backend
+
+        self._backend = resolve_storage_backend(
+            storage_backend,
+            has_legacy_override=(persist_dir is not None or chroma_client is not None),
+            has_pg_override=(pg_kb_store is not None or pg_db is not None),
+        )
         self.persist_dir = Path(persist_dir or CHROMA_PERSIST_DIR).resolve()
         self.collection_name = collection_name or KB_COLLECTION_NAME
         self._client = chroma_client
         self._collection: Optional[Any] = None
+        if pg_kb_store is not None:
+            self._pg_store = pg_kb_store
+        elif self._backend == "postgres_pgvector":
+            from backend.storage.pgvector_store import PgVectorPlatformKBStore
+
+            self._pg_store = PgVectorPlatformKBStore(
+                db=pg_db,
+                collection_name=self.collection_name,
+            )
+        else:
+            self._pg_store = None
         self.min_similarity = float(KB_MIN_SIMILARITY if min_similarity is None else min_similarity)
         self.strong_similarity = float(
             KB_STRONG_SIMILARITY if strong_similarity is None else strong_similarity
         )
 
     def _get_existing_collection(self) -> Any:
+        if self._pg_store is not None:
+            return None
         if self._collection is not None:
             return self._collection
         if self._client is None:
@@ -261,7 +286,25 @@ class PlatformKBRetriever:
         query_embedding: List[float],
         n_results: int,
         where: Optional[Dict[str, Any]] = None,
+        *,
+        auth_context: Optional[TrustedAuthContext] = None,
     ) -> Tuple[List[str], List[str], List[Dict[str, Any]], List[float]]:
+        if self._pg_store is not None:
+            import inspect
+
+            sig = inspect.signature(self._pg_store.query_chunks)
+            if "auth_context" in sig.parameters:
+                return self._pg_store.query_chunks(
+                    query_embedding=query_embedding,
+                    n_results=n_results,
+                    where=where,
+                    auth_context=auth_context,
+                )
+            return self._pg_store.query_chunks(
+                query_embedding=query_embedding,
+                n_results=n_results,
+                where=where,
+            )
         kwargs: Dict[str, Any] = {
             "query_embeddings": [query_embedding],
             "n_results": n_results,
@@ -276,6 +319,31 @@ class PlatformKBRetriever:
         dists = (raw.get("distances") or [[]])[0]
         return ids, docs, [dict(m or {}) for m in metas], [float(d) for d in dists]
 
+    def _invoke_run_query(
+        self,
+        collection: Any,
+        query_embedding: List[float],
+        n_results: int,
+        where: Optional[Dict[str, Any]] = None,
+        *,
+        auth_context: Optional[TrustedAuthContext] = None,
+    ) -> Tuple[List[str], List[str], List[Dict[str, Any]], List[float]]:
+        """Safely forwards `auth_context` while preserving legacy 4-arg `_run_query` monkeypatches."""
+        import inspect
+
+        sig = inspect.signature(self._run_query)
+        if "auth_context" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            return self._run_query(
+                collection,
+                query_embedding,
+                n_results,
+                where,
+                auth_context=auth_context,
+            )
+        return self._run_query(collection, query_embedding, n_results, where)
+
     def retrieve(
         self,
         *,
@@ -287,14 +355,33 @@ class PlatformKBRetriever:
         candidate_record_groups: Optional[Sequence[Sequence[str]]] = None,
         relation_kind: Optional[str] = None,
         min_similarity: Optional[float] = None,
+        auth_context: Optional[TrustedAuthContext] = None,
     ) -> Tuple[List[PlatformChunkEvidence], Dict[str, Any]]:
         """
         Searches `uptoskills_kb_v0_4` honoring Phase 7 domain routing and canonical
         `candidate_record_ids`, preserving `route_only` & `interactions_pending`.
         """
         t0 = time.perf_counter()
-        collection = self._get_existing_collection()
-        total = collection.count() if collection is not None else 0
+        validated_auth = validate_trusted_auth(auth_context) if auth_context is not None else None
+        if self._pg_store is not None:
+            collection = None
+            try:
+                import inspect
+
+                count_sig = inspect.signature(self._pg_store.count)
+                if "auth_context" in count_sig.parameters:
+                    total = self._pg_store.count(auth_context=validated_auth)
+                else:
+                    total = self._pg_store.count()
+            except (AuthenticationError, AuthorizationError):
+                raise
+            except Exception as exc:
+                raise PlatformKBRetrievalError(
+                    f"Curated KB pgvector store '{self.collection_name}' query failed: {exc}"
+                ) from exc
+        else:
+            collection = self._get_existing_collection()
+            total = collection.count() if collection is not None else 0
         if total == 0:
             raise PlatformKBEmptyError(
                 f"Curated KB collection '{self.collection_name}' is empty (0 indexed chunks)."
@@ -316,19 +403,32 @@ class PlatformKBRetriever:
         base_k = min(total, max(top_k * 10, 50))
         try:
             if len(clean_products) == 1 and not is_cross_product:
-                _absorb(*self._run_query(
-                    collection, query_embedding, base_k, {"product_key": clean_products[0]}
+                _absorb(*self._invoke_run_query(
+                    collection,
+                    query_embedding,
+                    base_k,
+                    {"product_key": clean_products[0]},
+                    auth_context=validated_auth,
                 ))
             elif len(clean_products) == 2 or is_cross_product:
                 # Query each product branch separately so one product never crowds out the other
                 per_prod_k = min(total, max(top_k * 6, 30))
                 target_prods = clean_products if clean_products else ["student_app", "internops"]
                 for pkey in target_prods:
-                    _absorb(*self._run_query(
-                        collection, query_embedding, per_prod_k, {"product_key": pkey}
+                    _absorb(*self._invoke_run_query(
+                        collection,
+                        query_embedding,
+                        per_prod_k,
+                        {"product_key": pkey},
+                        auth_context=validated_auth,
                     ))
             else:
-                _absorb(*self._run_query(collection, query_embedding, base_k))
+                _absorb(*self._invoke_run_query(
+                    collection,
+                    query_embedding,
+                    base_k,
+                    auth_context=validated_auth,
+                ))
 
             # Targeted lookup on Phase 7 canonical candidate records ensures all substantive
             # sections of matched records enter the rerank pool cleanly.
@@ -342,7 +442,15 @@ class PlatformKBRetriever:
                             {"record_id": {"$in": clean_cand_ids}},
                         ]
                     }
-                _absorb(*self._run_query(collection, query_embedding, cand_k, where_cand))
+                _absorb(*self._invoke_run_query(
+                    collection,
+                    query_embedding,
+                    cand_k,
+                    where_cand,
+                    auth_context=validated_auth,
+                ))
+        except (AuthenticationError, AuthorizationError):
+            raise
         except Exception as exc:
             raise PlatformKBRetrievalError(f"Platform KB semantic query failed: {exc}") from exc
 
