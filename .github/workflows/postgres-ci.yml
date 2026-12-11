@@ -21,7 +21,6 @@ env:
   RAG_STORAGE_BACKEND: "chroma_sqlite"
   RAG_PGVECTOR_INDEX_TYPE: "exact"
   RAG_PG_SCHEMA: "rag"
-  RAG_CHROMA_DIR: "${{ runner.temp }}/ci_chroma_db"
 
 jobs:
   postgres-pgvector-tests:
@@ -47,6 +46,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Configure isolated CI ChromaDB directory
+        run: |
+          mkdir -p "${RUNNER_TEMP:?RUNNER_TEMP is not set}/ci_chroma_db"
+          echo "RAG_CHROMA_DIR=${RUNNER_TEMP}/ci_chroma_db" >> "$GITHUB_ENV"
+          echo "Configured isolated CI RAG_CHROMA_DIR=${RUNNER_TEMP}/ci_chroma_db"
 
       - name: Set up Python 3.13
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -163,6 +168,8 @@ jobs:
           assert _cfg.CHROMA_PERSIST_DIR.resolve() == persist_dir
           assert _cfg.STORAGE_BACKEND == "chroma_sqlite"
 
+          # Synthetic SHA-256 deterministic fixture vectors only (not genuine all-MiniLM semantic embeddings),
+          # used so clean-checkout KB collection count and metadata checks run without model downloads.
           def _deterministic_384d_embed(texts):
               vectors = []
               for text in texts:
