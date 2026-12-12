@@ -49,37 +49,13 @@ coverage.xml
 backend/storage/uploads/
 backend/storage/transcripts/
 backend/storage/chroma/
-backend/storage/web_cache/
 backend/storage/*.db
-backend/storage/*.db-wal
-backend/storage/*.db-shm
 backend/storage/*.sqlite
 backend/storage/*.sqlite3
-chroma_db/
 data/uploads/
 *.db
-*.db-wal
-*.db-shm
 *.sqlite
-*.sqlite-wal
-*.sqlite-shm
 *.sqlite3
-*.sqlite3-wal
-*.sqlite3-shm
-
-# PostgreSQL Credentials, TLS Material, Dumps & Local Backups
-pgpass.conf
-.pgpass
-*.dump
-*.dump.*
-*.pem
-*.crt
-*.key
-*.p12
-*.pfx
-backups/
-rag_backups*/
-export_bundle*.json
 
 # OS files
 .DS_Store
@@ -89,8 +65,10 @@ desktop.ini
 # Environment variables
 .env
 .env.local
+
+# Environment variables
+.env
 .env.*
-!env.example
 !.env.example
 
 # Frontend generated files

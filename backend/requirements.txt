@@ -30,11 +30,3 @@ sentence-transformers>=2.2.2
 # Phase 9: Multi-Provider LLM Routing & Adapters
 httpx>=0.28.0
 google-genai>=1.0.0
-
-# W1.2a: Live Official Website HTML Extraction
-beautifulsoup4>=4.12.0
-
-# PostgreSQL + pgvector Storage Backend (Phase 1-5 Cutover)
-psycopg[binary]>=3.1.0
-psycopg-pool>=3.2.0
-pgvector>=0.3.0

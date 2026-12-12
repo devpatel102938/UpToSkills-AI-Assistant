@@ -302,47 +302,7 @@ def test_empty_malformed_missing_sources_and_provider_failures():
     assert all(f.passed for f in fault_results), f"Fault check failed: {[f for f in fault_results if not f.passed]}"
 
 
-def _isolate_llm_routing_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Clear `.env` / shell LLM slot overrides so default 4-slot wiring assertions stay deterministic."""
-    for var_name in (
-        "OPENROUTER_API_KEY",
-        "OPENROUTER_BASE_URL",
-        "RAG_LLM_FALLBACK_ENABLED",
-        "RAG_LLM_TIMEOUT_SECONDS",
-        "RAG_LLM_MAX_RETRIES",
-        "RAG_LLM_MAX_TOKENS",
-        "RAG_LLM_TEMPERATURE",
-        "RAG_LLM_COOLDOWN_SECONDS",
-        "RAG_LLM_CIRCUIT_BREAKER_THRESHOLD",
-        "RAG_LLM_RETRY_BASE_DELAY_SECONDS",
-        "RAG_LLM_RETRY_MAX_DELAY_SECONDS",
-    ):
-        monkeypatch.delenv(var_name, raising=False)
-    for slot in (1, 2, 3, 4):
-        for suffix in (
-            "PROVIDER",
-            "MODEL",
-            "API_KEY",
-            "BASE_URL",
-            "PRIORITY",
-            "ENABLED",
-            "TIMEOUT_SECONDS",
-            "MAX_RETRIES",
-            "MAX_TOKENS",
-            "TEMPERATURE",
-            "SUPPORTS_JSON",
-            "REASONING_ENABLED",
-            "REASONING_EFFORT",
-            "REASONING_MAX_TOKENS",
-            "REASONING_EXCLUDE",
-        ):
-            monkeypatch.delenv(f"RAG_LLM_{slot}_{suffix}", raising=False)
-
-
-def test_isolated_full_kb_benchmark_reproducibility_and_reports(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    _isolate_llm_routing_env(monkeypatch)
+def test_isolated_full_kb_benchmark_reproducibility_and_reports(tmp_path: Path):
     meta_hash_before = (
         hashlib.sha256(METADATA_DB_PATH.read_bytes()).hexdigest()
         if METADATA_DB_PATH.exists()

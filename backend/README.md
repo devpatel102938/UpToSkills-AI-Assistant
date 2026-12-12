@@ -40,16 +40,6 @@ The `backend/retrieval` package implements Phase 8 multi-source retrieval and up
 
 - **`PromptManager`, `ResponseValidator`, `AnswerGenerator`, `RAGPipelineOrchestrator` (`backend/generation/`)**: Orchestrates `QueryAnalysisResult -> RetrievalResult -> EvidenceEvaluationResult -> ContextBundle -> AnswerGenerationResult`, enforcing strict citation allow-list validation, prompt-injection defense, `route_only` honesty, contradiction disclosure, abstention on insufficient/empty evidence, and multi-slot failover (see `backend/generation/README.md`).
 
-## Optional PostgreSQL + pgvector Backend (Cutover & Operations)
-
-ChromaDB (`uptoskills_kb_v0_4`, `uptoskills_rag`) + SQLite (`metadata.db`) remain the default local persistence backend (`RAG_STORAGE_BACKEND=chroma_sqlite`). When preparing PostgreSQL `17+` + `pgvector` deployment or CI verification, see:
-
-- **PostgreSQL Architecture, Provisioning & Runtime Lifecycle:** [`backend/storage/README.md`](storage/README.md)
-- **ChromaDB/SQLite -> PostgreSQL Migration Instructions:** [`backend/storage/README.md`](storage/README.md#3-migration-runbook-chromadb--sqlite---postgresql--pgvector)
-- **Backup, Disaster Recovery & Rollback Runbook:** [`docs/operations/POSTGRESQL_BACKUP_AND_RESTORE.md`](../docs/operations/POSTGRESQL_BACKUP_AND_RESTORE.md)
-- **Runtime Configuration & Dependency Constraints:** [`env.example`](../env.example) and [`backend/constraints.txt`](constraints.txt)
-- **GitHub Actions PostgreSQL CI Workflow:** [`.github/workflows/postgres-ci.yml`](../.github/workflows/postgres-ci.yml)
-
 ### Running the Streamlit Interface
 To test and inspect the ingestion pipeline interactively:
 ```bash

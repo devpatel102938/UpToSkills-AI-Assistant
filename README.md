@@ -446,12 +446,6 @@ source backend/.venv/bin/activate
 ## 3. Install dependencies
 
 ```bash
-python -m pip install -r backend/requirements.txt -c backend/constraints.txt
-```
-
-For standard unconstrained resolution during development:
-
-```bash
 python -m pip install -r backend/requirements.txt
 ```
 
@@ -556,26 +550,15 @@ These should be excluded through `.gitignore`.
 
 # Repository Documentation
 
-The repository contains additional module-level documentation (ChromaDB + SQLite remains the default local persistence backend):
+The repository contains additional module-level documentation:
 
 ```text
 backend/README.md
-backend/storage/README.md
-docs/operations/POSTGRESQL_BACKUP_AND_RESTORE.md
-env.example
-.github/workflows/postgres-ci.yml
 frontend/dashboard/README.md
 frontend/assessment/README.md
 frontend/internship/README.md
 frontend/ai-assistant/README.md
 ```
-
-### PostgreSQL + pgvector Cutover & Operations Guides
-
-- **Architecture, Provisioning & Runtime Configuration:** [`backend/storage/README.md`](backend/storage/README.md) and [`env.example`](env.example)
-- **Migration Runbook (`ChromaDB + SQLite -> PostgreSQL`):** [`backend/storage/README.md`](backend/storage/README.md#3-migration-runbook-chromadb--sqlite---postgresql--pgvector)
-- **Backup, Restoration & Rollback Runbook:** [`docs/operations/POSTGRESQL_BACKUP_AND_RESTORE.md`](docs/operations/POSTGRESQL_BACKUP_AND_RESTORE.md)
-- **Automated PostgreSQL & RAG CI Workflow:** [`.github/workflows/postgres-ci.yml`](.github/workflows/postgres-ci.yml)
 
 The root `README.md` provides the overall project documentation, while module-level README files provide documentation specific to individual components.
 
