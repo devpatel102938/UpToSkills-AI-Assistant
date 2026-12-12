@@ -68,9 +68,35 @@ class CacheLookupResult:
 
 
 class WebCacheManager:
-    """Thread-safe WAL SQLite store for extracted public website chunks."""
+    """Thread-safe WAL SQLite (legacy) or PostgreSQL store for extracted public website chunks."""
 
-    def __init__(self, db_path: Optional[Union[str, Path]] = None) -> None:
+    def __new__(
+        cls,
+        db_path: Optional[Union[str, Path]] = None,
+        *,
+        storage_backend: Optional[str] = None,
+        pg_db: Optional[Any] = None,
+    ):
+        from backend.storage.factory import resolve_storage_backend
+
+        backend = resolve_storage_backend(
+            storage_backend,
+            has_legacy_override=(db_path is not None),
+            has_pg_override=(pg_db is not None),
+        )
+        if backend == "postgres_pgvector":
+            from backend.storage.postgres_metadata import PostgresWebCacheManager
+
+            return PostgresWebCacheManager(db=pg_db)
+        return super().__new__(cls)
+
+    def __init__(
+        self,
+        db_path: Optional[Union[str, Path]] = None,
+        *,
+        storage_backend: Optional[str] = None,
+        pg_db: Optional[Any] = None,
+    ) -> None:
         self.db_path = Path(db_path or _cfg.WEB_CACHE_DB_PATH).resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
