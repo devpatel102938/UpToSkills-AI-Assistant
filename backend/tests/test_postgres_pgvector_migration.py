@@ -7,7 +7,7 @@ Covers:
 3. pgvector adapter (`PgVectorStoreManager`, `PgVectorPlatformKBStore`), cosine similarity parity, 384-d validation, and recursive Chroma `where` compiler
 4. Controlled storage backend cutover (`chroma_sqlite` default preserved, fail-closed `postgres_pgvector` when PG/psycopg unavailable)
 5. Step A–E Data Migration:
-   - Real read-only Step A/B/C backup, export, and dry-run validation on live ChromaDB (`426` KB + `36` RAG chunks) & SQLite (`metadata.db`) into isolated `tmp_path`
+   - Real read-only Step A/B/C backup, export, and dry-run validation on an isolated ChromaDB (`426` KB + `36` RAG chunks) & SQLite (`metadata.db` + `web_cache.db`) source store in `tmp_path`
    - Offline idempotent Step D import, orphan vector quarantine (`rag.orphan_legacy_vectors`), checkpoint resumability, and Step E parity verification
 6. Retrieval & Phase 7-10 + W1 preservation (`PlatformKBRetriever`, `UploadedDocumentRetriever`, `SemanticRetrievalEngine`, `RAGPipelineOrchestrator`, `merge_web_evidence_into_retrieval_result`) with `RAG_ENABLE_LIVE_WEB=false`
 """
@@ -18,6 +18,7 @@ import hashlib
 import json
 import math
 import re
+import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -30,6 +31,7 @@ from backend.ingestion.metadata import MetadataManager
 from backend.ingestion.models import DocumentMetadata
 from backend.ingestion.vector_store import VectorStoreManager
 from backend.llm.fallback_router import FallbackLLMRouter
+from backend.retrieval._chroma import get_persistent_chroma_client
 from backend.retrieval.auth import AuthorizationError, TestingAuthProvider, TrustedAuthContext
 from backend.retrieval.hybrid import SemanticRetrievalEngine, merge_web_evidence_into_retrieval_result
 from backend.retrieval.models import LiveWebChunkEvidence
@@ -711,23 +713,284 @@ def test_pgvector_store_upsert_search_isolation_and_delete():
 
 
 # ---------------------------------------------------------------------------
-# D. Real Step A/B/C Live Storage Migration + Offline Import/Resume/Verify
+# D. Real Step A/B/C Storage Migration + Offline Import/Resume/Verify
 # ---------------------------------------------------------------------------
 
 
+def _deterministic_384d_embed(texts: List[str]) -> List[List[float]]:
+    """Deterministic SHA-256 384-d unit vectors for offline CI/test KB seeding."""
+    vectors: List[List[float]] = []
+    for text in texts:
+        vec = [0.0] * _cfg.EMBEDDING_DIMENSION
+        digest = hashlib.sha256(str(text).encode("utf-8")).digest()
+        for i in range(0, len(digest), 2):
+            idx = ((digest[i] << 8) | digest[i + 1]) % _cfg.EMBEDDING_DIMENSION
+            vec[idx] += 1.0
+        norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+        vectors.append([v / norm for v in vec])
+    return vectors
+
+
+def _snapshot_sqlite_tables(db_path: Path, tables: Tuple[str, ...]) -> Dict[str, List[Tuple[Any, ...]]]:
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        present = {
+            r[0]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+        }
+        snapshot: Dict[str, List[Tuple[Any, ...]]] = {}
+        for tbl in tables:
+            if tbl in present:
+                snapshot[tbl] = sorted(
+                    tuple(row) for row in conn.execute(f'SELECT * FROM "{tbl}";').fetchall()
+                )
+        return snapshot
+    finally:
+        conn.close()
+
+
+def _snapshot_chroma_collection(chroma_dir: Path, collection_name: str) -> Dict[str, Any]:
+    """
+    Deterministically snapshots a ChromaDB collection (collection metadata, IDs,
+    documents, metadata dicts, and embeddings converted safely from NumPy arrays).
+    """
+    client = get_persistent_chroma_client(chroma_dir)
+    col = client.get_collection(collection_name)
+    got = col.get(include=["documents", "metadatas", "embeddings"])
+    ids = list(got.get("ids") or [])
+    raw_docs = got.get("documents")
+    docs = list(raw_docs) if raw_docs is not None else []
+    raw_metas = got.get("metadatas")
+    metas = list(raw_metas) if raw_metas is not None else []
+    raw_embs = got.get("embeddings")
+    embs_list = (
+        raw_embs.tolist()
+        if raw_embs is not None and hasattr(raw_embs, "tolist")
+        else ([] if raw_embs is None else list(raw_embs))
+    )
+
+    records: List[Tuple[str, Any, str, Tuple[float, ...]]] = []
+    for idx, cid in enumerate(ids):
+        doc = docs[idx] if idx < len(docs) else None
+        meta = metas[idx] if idx < len(metas) else {}
+        emb = embs_list[idx] if idx < len(embs_list) else []
+        if hasattr(emb, "tolist"):
+            emb = emb.tolist()
+        emb_tuple = tuple(float(x) for x in ([] if emb is None else emb))
+        meta_canon = json.dumps(meta or {}, sort_keys=True, ensure_ascii=False)
+        records.append((str(cid), doc, meta_canon, emb_tuple))
+
+    records.sort(key=lambda item: item[0])
+    return {
+        "count": int(col.count()),
+        "collection_metadata": json.dumps(col.metadata or {}, sort_keys=True, ensure_ascii=False),
+        "records": records,
+    }
+
+
+def _seed_isolated_migration_sources(source_root: Path) -> Dict[str, Path]:
+    """
+    Creates an isolated, CI-deterministic ChromaDB + SQLite fixture matching the
+    legacy migration baseline: 68 KB records / 426 KB chunks + 1 uploaded document
+    with 12 linked chunks + 24 legacy orphan vectors (36 total RAG vectors).
+    """
+    chroma_dir = source_root / "chroma"
+    metadata_db_path = source_root / "metadata.db"
+    web_cache_db_path = source_root / "web_cache.db"
+
+    kb_mgr = KnowledgeBaseManager(
+        source_path=_cfg.KB_SOURCE_PATH,
+        persist_dir=chroma_dir,
+        collection_name=_cfg.KB_COLLECTION_NAME,
+        kb_version=_cfg.KB_VERSION,
+        embed_function=_deterministic_384d_embed,
+        storage_backend="chroma_sqlite",
+    )
+    kb_report = kb_mgr.build_knowledge_base(rebuild=True)
+    assert kb_report.success is True, f"Isolated KB seed failed: {kb_report.errors}"
+    assert kb_report.records_indexed == 68 and kb_report.chunks_indexed == 426
+
+    doc_id = "doc_fixture_legacy_01"
+    meta_mgr = MetadataManager(db_path=metadata_db_path, storage_backend="chroma_sqlite")
+    assert meta_mgr.save(_make_doc(doc_id, owner=None, sha="b" * 64)) is True
+
+    linked_chunks: List[Dict[str, Any]] = []
+    full_parts: List[str] = []
+    for idx in range(12):
+        text = f"Fixture uploaded document section {idx}: UpToSkills project rubric and milestone checklist."
+        full_parts.append(text)
+        linked_chunks.append(
+            {
+                "chunk_id": VectorStoreManager.generate_chunk_id(doc_id, idx),
+                "document_id": doc_id,
+                "chunk_index": idx,
+                "total_chunks": 12,
+                "text": text,
+                "page_number": (idx // 4) + 1,
+                "estimated_tokens": len(text.split()),
+                "category": "documents",
+                "file_type": ".pdf",
+                "filename": f"{doc_id}.pdf",
+                "source_type": "uploaded_document",
+                "visibility": "private",
+            }
+        )
+    raw_text = "\n".join(full_parts)
+    assert (
+        meta_mgr.save_extraction(
+            doc_id,
+            {
+                "file_type": ".pdf",
+                "raw_text": raw_text,
+                "char_count": len(raw_text),
+                "word_count": len(raw_text.split()),
+                "total_pages": 3,
+            },
+            extraction_status="success",
+        )
+        is True
+    )
+    assert meta_mgr.save_chunks(doc_id, linked_chunks) is True
+
+    chroma_client = get_persistent_chroma_client(chroma_dir)
+    rag_col = chroma_client.get_or_create_collection(
+        name=_cfg.CHROMA_COLLECTION_NAME,
+        metadata={"hnsw:space": "cosine"},
+    )
+
+    linked_ids = [c["chunk_id"] for c in linked_chunks]
+    linked_docs = [c["text"] for c in linked_chunks]
+    linked_metas = [
+        {
+            "document_id": doc_id,
+            "chunk_id": c["chunk_id"],
+            "chunk_index": c["chunk_index"],
+            "total_chunks": c["total_chunks"],
+            "filename": c["filename"],
+            "file_type": c["file_type"],
+            "category": c["category"],
+            "page_number": c["page_number"],
+            "estimated_tokens": c["estimated_tokens"],
+            "source_type": c["source_type"],
+            "visibility": c["visibility"],
+        }
+        for c in linked_chunks
+    ]
+    rag_col.upsert(
+        ids=linked_ids,
+        documents=linked_docs,
+        metadatas=linked_metas,
+        embeddings=[_unit_vec(i + 1) for i in range(12)],
+    )
+
+    # 24 orphan vectors: 12 referencing an absent document_id + 12 missing document_id
+    orphan_ids: List[str] = []
+    orphan_docs: List[str] = []
+    orphan_metas: List[Dict[str, Any]] = []
+    orphan_embs: List[List[float]] = []
+    for i in range(24):
+        orphan_ids.append(f"legacy_orphan_vec_{i:02d}")
+        orphan_docs.append(f"Legacy unlinked upload fragment {i} awaiting quarantine.")
+        meta_entry: Dict[str, Any] = {
+            "chunk_index": i,
+            "category": "documents",
+            "file_type": ".pdf",
+            "filename": f"legacy_orphan_{i:02d}.pdf",
+            "source_type": "uploaded_document",
+        }
+        if i < 12:
+            meta_entry["document_id"] = "doc_missing_legacy_99"
+        orphan_metas.append(meta_entry)
+        orphan_embs.append(_unit_vec(100 + i))
+
+    rag_col.upsert(
+        ids=orphan_ids,
+        documents=orphan_docs,
+        metadatas=orphan_metas,
+        embeddings=orphan_embs,
+    )
+    assert rag_col.count() == 36
+
+    WebCacheManager(db_path=web_cache_db_path)
+
+    # Flush SQLite WAL frames cleanly before read-only backup/export verification.
+    for db_p in (metadata_db_path, web_cache_db_path):
+        with sqlite3.connect(str(db_p)) as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+
+    return {
+        "chroma_dir": chroma_dir,
+        "metadata_db_path": metadata_db_path,
+        "web_cache_db_path": web_cache_db_path,
+        "kb_source_path": _cfg.KB_SOURCE_PATH,
+    }
+
+
 def test_real_live_backup_export_and_dry_run_without_mutating_sources(tmp_path: Path):
-    """Executes real read-only Step A/B/C against live ChromaDB + SQLite into tmp_path."""
-    backup_manifest = create_backup(tmp_path / "backups", timestamp_tag="audit_snapshot")
+    """
+    Executes real read-only Step A/B/C backup, export, non-mutation checks, and
+    dry-run validation against an isolated ChromaDB + SQLite source fixture in tmp_path,
+    followed by simulated Step D/E checkpoint-resumption and parity verification.
+    """
+    sources = _seed_isolated_migration_sources(tmp_path / "sources")
+    kb_source_sha_before = hashlib.sha256(sources["kb_source_path"].read_bytes()).hexdigest()
+    meta_before = _snapshot_sqlite_tables(
+        sources["metadata_db_path"],
+        ("document_metadata", "document_extraction", "document_chunks", "schema_migrations"),
+    )
+    web_before = _snapshot_sqlite_tables(sources["web_cache_db_path"], ("web_cache_entries",))
+    kb_chroma_before = _snapshot_chroma_collection(sources["chroma_dir"], _cfg.KB_COLLECTION_NAME)
+    rag_chroma_before = _snapshot_chroma_collection(sources["chroma_dir"], _cfg.CHROMA_COLLECTION_NAME)
+    assert kb_chroma_before["count"] == 426 and len(kb_chroma_before["records"]) == 426
+    assert rag_chroma_before["count"] == 36 and len(rag_chroma_before["records"]) == 36
+    assert all(len(rec[3]) == _cfg.EMBEDDING_DIMENSION for rec in kb_chroma_before["records"])
+    assert all(len(rec[3]) == _cfg.EMBEDDING_DIMENSION for rec in rag_chroma_before["records"])
+
+    backup_manifest = create_backup(
+        tmp_path / "backups",
+        chroma_dir=sources["chroma_dir"],
+        metadata_db_path=sources["metadata_db_path"],
+        web_cache_db_path=sources["web_cache_db_path"],
+        kb_source_path=sources["kb_source_path"],
+        timestamp_tag="audit_snapshot",
+    )
     assert Path(backup_manifest["manifest_path"]).is_file()
     with pytest.raises(FileExistsError):
-        create_backup(tmp_path / "backups", timestamp_tag="audit_snapshot")
+        create_backup(
+            tmp_path / "backups",
+            chroma_dir=sources["chroma_dir"],
+            metadata_db_path=sources["metadata_db_path"],
+            web_cache_db_path=sources["web_cache_db_path"],
+            kb_source_path=sources["kb_source_path"],
+            timestamp_tag="audit_snapshot",
+        )
 
     export_file = tmp_path / "export_bundle.json"
-    bundle = export_sources(export_out_path=export_file)
+    bundle = export_sources(
+        chroma_dir=sources["chroma_dir"],
+        metadata_db_path=sources["metadata_db_path"],
+        web_cache_db_path=sources["web_cache_db_path"],
+        export_out_path=export_file,
+    )
     assert export_file.is_file()
 
+    # Confirm Step A/B left all source stores completely unmutated
+    assert hashlib.sha256(sources["kb_source_path"].read_bytes()).hexdigest() == kb_source_sha_before
+    assert (
+        _snapshot_sqlite_tables(
+            sources["metadata_db_path"],
+            ("document_metadata", "document_extraction", "document_chunks", "schema_migrations"),
+        )
+        == meta_before
+    )
+    assert _snapshot_sqlite_tables(sources["web_cache_db_path"], ("web_cache_entries",)) == web_before
+    kb_chroma_after = _snapshot_chroma_collection(sources["chroma_dir"], _cfg.KB_COLLECTION_NAME)
+    rag_chroma_after = _snapshot_chroma_collection(sources["chroma_dir"], _cfg.CHROMA_COLLECTION_NAME)
+    assert kb_chroma_after == kb_chroma_before
+    assert rag_chroma_after == rag_chroma_before
+
     dry = dry_run_validate(bundle)
-    assert dry["valid"] is True, f"Dry-run failed on live data: {dry['issues']}"
+    assert dry["valid"] is True, f"Dry-run failed on source fixture: {dry['issues']}"
     assert dry["kb_validation"]["count"] == 426
     assert dry["kb_validation"]["missing_embeddings"] == 0
     assert dry["kb_validation"]["bad_dimensions"] == 0
