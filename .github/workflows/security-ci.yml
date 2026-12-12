@@ -1,0 +1,102 @@
+name: UptoSkills Chatbot Security CI
+
+on:
+  push:
+    branches: [feature/chatbot-security, security-part, main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Nightly continuous prompt-injection & red-team regression evaluation (02:00 UTC)
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  backend-security-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: security_backend
+        run: pip install -r requirements.txt
+      - name: Ruff lint
+        working-directory: security_backend
+        run: ruff check app tests scripts
+      - name: Bandit SAST scan
+        working-directory: security_backend
+        run: bandit -r app -ll
+      - name: Pytest security, auth, privacy & regression suite
+        working-directory: security_backend
+        env:
+          APP_ENV: test
+          REDIS_ALLOW_MEMORY_FALLBACK: "true"
+        run: pytest -v --cov=app
+      - name: Managed infra & local ASGI E2E smoke check
+        working-directory: security_backend
+        env:
+          APP_ENV: test
+          REDIS_ALLOW_MEMORY_FALLBACK: "true"
+        run: |
+          python scripts/verify_managed_infra.py
+          python scripts/verify_live_website_e2e.py --website-url "" --local-app
+      - name: Dependency CVE audit (pip-audit)
+        working-directory: security_backend
+        run: pip-audit -r requirements.txt
+
+  continuous-prompt-injection-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: security_backend
+        run: pip install -r requirements.txt
+      - name: Run prompt-injection corpus test suite
+        working-directory: security_backend
+        env:
+          APP_ENV: test
+          REDIS_ALLOW_MEMORY_FALLBACK: "true"
+        run: pytest tests/test_continuous_prompt_injection.py -v
+      - name: Evaluate adversarial recall & false-positive scorecard
+        working-directory: security_backend
+        run: python scripts/run_prompt_injection_eval.py --fail-below 1.0 --max-fpr 0.0 --json-out prompt_injection_report.json
+      - name: Upload prompt-injection scorecard
+        uses: actions/upload-artifact@v4
+        with:
+          name: prompt-injection-scorecard
+          path: security_backend/prompt_injection_report.json
+
+  sdk-security-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install, test, and audit SDK
+        working-directory: security_sdk
+        run: npm install && npm test && npm run build && npm audit --audit-level=high
+
+  secret-and-container-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build Docker image
+        run: docker build -t uptoskills-security-gateway:ci .
+      - name: Trivy Container Vulnerability Scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: uptoskills-security-gateway:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
