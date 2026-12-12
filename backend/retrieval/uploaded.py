@@ -22,27 +22,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 from backend.config import CHROMA_COLLECTION_NAME, CHROMA_PERSIST_DIR
 from backend.ingestion.metadata import MetadataManager
 from backend.retrieval._chroma import get_persistent_chroma_client
-from backend.retrieval.auth import (
-    AuthenticationError,
-    AuthorizationError,
-    TrustedAuthContext,
-    validate_trusted_auth,
-)
+from backend.retrieval.auth import AuthorizationError, TrustedAuthContext, validate_trusted_auth
 from backend.retrieval.models import UploadedChunkEvidence
 
 logger = logging.getLogger("rag.retrieval.uploaded")
-
-
-def _supports_kwarg(fn: Any, kwarg: str) -> bool:
-    import inspect
-
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return False
-    return kwarg in sig.parameters or any(
-        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-    )
 
 
 class UploadedRetrievalError(RuntimeError):
@@ -58,44 +41,12 @@ class UploadedDocumentRetriever:
         persist_dir: Optional[Union[str, Path]] = None,
         collection_name: Optional[str] = None,
         chroma_client: Optional[Any] = None,
-        *,
-        storage_backend: Optional[str] = None,
-        pg_store: Optional[Any] = None,
-        pg_db: Optional[Any] = None,
     ) -> None:
-        from backend.storage.factory import resolve_storage_backend
-
-        self._backend = resolve_storage_backend(
-            storage_backend,
-            has_legacy_override=(persist_dir is not None or chroma_client is not None),
-            has_pg_override=(pg_store is not None or pg_db is not None),
-        )
-        self.collection_name = collection_name or CHROMA_COLLECTION_NAME
-        if metadata_manager is not None:
-            self.metadata = metadata_manager
-        elif self._backend == "postgres_pgvector":
-            self.metadata = MetadataManager(
-                storage_backend="postgres_pgvector",
-                pg_db=pg_db,
-                collection_name=self.collection_name,
-            )
-        else:
-            self.metadata = MetadataManager(storage_backend="chroma_sqlite")
-
+        self.metadata = metadata_manager or MetadataManager()
         self.persist_dir = Path(persist_dir or CHROMA_PERSIST_DIR).resolve()
+        self.collection_name = collection_name or CHROMA_COLLECTION_NAME
         self._client = chroma_client
         self._collection: Optional[Any] = None
-        if pg_store is not None:
-            self._pg_store = pg_store
-        elif self._backend == "postgres_pgvector":
-            from backend.storage.pgvector_store import PgVectorStoreManager
-
-            self._pg_store = PgVectorStoreManager(
-                db=pg_db or getattr(self.metadata, "db", None),
-                collection_name=self.collection_name,
-            )
-        else:
-            self._pg_store = None
 
     def _get_existing_collection(self) -> Optional[Any]:
         if self._collection is not None:
@@ -153,34 +104,24 @@ class UploadedDocumentRetriever:
                 clean_req_docs = [d.strip() for d in document_ids if isinstance(d, str) and d.strip()]
                 if not clean_req_docs:
                     raise AuthorizationError("Explicit document_ids filter cannot be empty.")
-                auth_kwargs: Dict[str, Any] = {
-                    "owner_user_id": auth.user_id,
-                    "requested_document_ids": clean_req_docs,
-                    "session_id": effective_session,
-                }
-                if _supports_kwarg(self.metadata.authorize_document_ids, "auth_context"):
-                    auth_kwargs["auth_context"] = auth
-                if _supports_kwarg(self.metadata.authorize_document_ids, "require_trusted_auth"):
-                    auth_kwargs["require_trusted_auth"] = True
-                allowed_doc_ids, denied_ids = self.metadata.authorize_document_ids(**auth_kwargs)
+                allowed_doc_ids, denied_ids = self.metadata.authorize_document_ids(
+                    owner_user_id=auth.user_id,
+                    requested_document_ids=clean_req_docs,
+                    session_id=effective_session,
+                )
                 if denied_ids:
                     raise AuthorizationError(
                         f"Caller '{auth.user_id}' is not authorized to access document(s): {denied_ids}."
                     )
             else:
-                list_kwargs: Dict[str, Any] = {
-                    "owner_user_id": auth.user_id,
-                    "session_id": effective_session,
-                }
-                if _supports_kwarg(self.metadata.list_authorized_document_ids, "auth_context"):
-                    list_kwargs["auth_context"] = auth
-                if _supports_kwarg(self.metadata.list_authorized_document_ids, "require_trusted_auth"):
-                    list_kwargs["require_trusted_auth"] = True
-                allowed_doc_ids = self.metadata.list_authorized_document_ids(**list_kwargs)
-        except (AuthenticationError, AuthorizationError):
+                allowed_doc_ids = self.metadata.list_authorized_document_ids(
+                    owner_user_id=auth.user_id,
+                    session_id=effective_session,
+                )
+        except AuthorizationError:
             raise
         except Exception as exc:
-            raise UploadedRetrievalError(f"Metadata authorization check failed: {exc}") from exc
+            raise UploadedRetrievalError(f"SQLite authorization check failed: {exc}") from exc
 
         if not allowed_doc_ids:
             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -191,6 +132,16 @@ class UploadedDocumentRetriever:
             }
 
         try:
+            collection = self._get_existing_collection()
+            total_in_col = collection.count() if collection is not None else 0
+            if total_in_col == 0:
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                return [], {
+                    "authorized_document_count": len(allowed_doc_ids),
+                    "quarantine_enforced": True,
+                    "latency_ms": elapsed_ms,
+                }
+
             clauses: List[Dict[str, Any]] = [
                 {"owner_user_id": {"$eq": auth.user_id}},
                 {"source_type": {"$eq": "uploaded_document"}},
@@ -200,63 +151,25 @@ class UploadedDocumentRetriever:
                 clauses.append({"session_id": {"$eq": effective_session}})
             where_filter: Dict[str, Any] = {"$and": clauses}
 
-            if self._pg_store is not None:
-                total_in_col = (
-                    self._pg_store.count_vectors(auth_context=auth)
-                    if _supports_kwarg(self._pg_store.count_vectors, "auth_context")
-                    else self._pg_store.count_vectors()
-                )
-                if total_in_col == 0:
-                    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                    return [], {
-                        "authorized_document_count": len(allowed_doc_ids),
-                        "quarantine_enforced": True,
-                        "latency_ms": elapsed_ms,
-                    }
-                n_results = min(max(top_k * 3, top_k), total_in_col)
-                search_kwargs: Dict[str, Any] = {
-                    "query_embedding": query_embedding,
-                    "top_k": n_results,
-                    "where": where_filter,
-                }
-                if _supports_kwarg(self._pg_store.similarity_search, "auth_context"):
-                    search_kwargs["auth_context"] = auth
-                if _supports_kwarg(self._pg_store.similarity_search, "require_owner_filter"):
-                    search_kwargs["require_owner_filter"] = True
-                pg_hits = self._pg_store.similarity_search(**search_kwargs)
-                ids_list = [h["chunk_id"] for h in pg_hits]
-                docs_list = [h["text"] for h in pg_hits]
-                metas_list = [h.get("metadata") or {} for h in pg_hits]
-                dists_list = [h["distance"] for h in pg_hits]
-            else:
-                collection = self._get_existing_collection()
-                total_in_col = collection.count() if collection is not None else 0
-                if total_in_col == 0:
-                    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-                    return [], {
-                        "authorized_document_count": len(allowed_doc_ids),
-                        "quarantine_enforced": True,
-                        "latency_ms": elapsed_ms,
-                    }
-
-                n_results = min(max(top_k * 3, top_k), total_in_col)
-                raw = collection.query(
-                    query_embeddings=[query_embedding],
-                    n_results=n_results,
-                    where=where_filter,
-                    include=["documents", "metadatas", "distances"],
-                )
-                ids_list = (raw.get("ids") or [[]])[0]
-                docs_list = (raw.get("documents") or [[]])[0]
-                metas_list = (raw.get("metadatas") or [[]])[0]
-                dists_list = (raw.get("distances") or [[]])[0]
-        except (AuthenticationError, AuthorizationError, UploadedRetrievalError):
+            n_results = min(max(top_k * 3, top_k), total_in_col)
+            raw = collection.query(
+                query_embeddings=[query_embedding],
+                n_results=n_results,
+                where=where_filter,
+                include=["documents", "metadatas", "distances"],
+            )
+        except UploadedRetrievalError:
             raise
         except Exception as exc:
-            raise UploadedRetrievalError(f"Uploaded-document vector query failed: {exc}") from exc
+            raise UploadedRetrievalError(f"ChromaDB uploaded-document query failed: {exc}") from exc
 
         allowed_set = set(allowed_doc_ids)
         threshold = 0.0 if min_similarity is None else float(min_similarity)
+
+        ids_list = (raw.get("ids") or [[]])[0]
+        docs_list = (raw.get("documents") or [[]])[0]
+        metas_list = (raw.get("metadatas") or [[]])[0]
+        dists_list = (raw.get("distances") or [[]])[0]
 
         seen_chunks: set[str] = set()
         candidates: List[Tuple[float, float, str, str, Dict[str, Any]]] = []

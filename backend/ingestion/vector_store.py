@@ -23,43 +23,14 @@ logger = logging.getLogger("rag.vector_store")
 
 class VectorStoreManager:
     """
-    Manages persistent vector indexing and retrieval (ChromaDB legacy or pgvector cutover).
+    Manages persistent vector indexing and retrieval using ChromaDB.
     """
-
-    def __new__(
-        cls,
-        persist_dir: Optional[Union[str, Path]] = None,
-        collection_name: Optional[str] = None,
-        embedding_service: Optional[EmbeddingService] = None,
-        *,
-        storage_backend: Optional[str] = None,
-        pg_db: Optional[Any] = None,
-    ):
-        from backend.storage.factory import resolve_storage_backend
-
-        backend = resolve_storage_backend(
-            storage_backend,
-            has_legacy_override=(persist_dir is not None),
-            has_pg_override=(pg_db is not None),
-        )
-        if backend == "postgres_pgvector":
-            from backend.storage.pgvector_store import PgVectorStoreManager
-
-            return PgVectorStoreManager(
-                db=pg_db,
-                collection_name=collection_name,
-                embedding_service=embedding_service,
-            )
-        return super().__new__(cls)
 
     def __init__(
         self,
         persist_dir: Optional[Union[str, Path]] = None,
         collection_name: Optional[str] = None,
         embedding_service: Optional[EmbeddingService] = None,
-        *,
-        storage_backend: Optional[str] = None,
-        pg_db: Optional[Any] = None,
     ):
         self.persist_dir = Path(persist_dir or CHROMA_PERSIST_DIR).resolve()
         self.collection_name = collection_name or CHROMA_COLLECTION_NAME
