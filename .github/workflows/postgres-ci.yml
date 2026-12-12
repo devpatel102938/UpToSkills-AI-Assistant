@@ -81,8 +81,9 @@ jobs:
           # Install remaining backend dependencies using project constraints without upgrading torch
           python -m pip install --no-cache-dir -r backend/requirements.txt -c backend/constraints.txt
 
-          # Verify CPU-only PyTorch, zero CUDA/NVIDIA packages, importability, and dependency integrity
+          # Verify CPU-only PyTorch, BeautifulSoup, zero CUDA/NVIDIA packages, importability, and dependency integrity
           python -c "import torch; print('torch_version=', torch.__version__); print('cuda_available=', torch.cuda.is_available()); print('cuda_build=', torch.version.cuda); assert torch.version.cuda is None, 'CI unexpectedly installed a CUDA-enabled PyTorch build'"
+          python -c "from bs4 import BeautifulSoup, Tag; print('BeautifulSoup import OK')"
           python - << 'EOF'
           import importlib.metadata as md
 
@@ -93,9 +94,11 @@ jobs:
           ]
           print(f"Installed packages={len(installed)}, cuda_or_nvidia_packages={cuda_pkgs}")
           assert not cuda_pkgs, f"Unexpected CUDA/NVIDIA packages installed in CI: {cuda_pkgs}"
-          for mod in ("torch", "sentence_transformers", "chromadb", "psycopg", "psycopg_pool", "pgvector", "pytest", "streamlit", "pydantic"):
+          for mod in ("torch", "bs4", "lxml", "sentence_transformers", "chromadb", "psycopg", "psycopg_pool", "pgvector", "pytest", "streamlit", "pydantic"):
               __import__(mod)
-          print("Core RAG and PostgreSQL dependency imports succeeded.")
+          import backend.storage.postgres_db
+          import backend.retrieval.live_web
+          print("Core RAG, BeautifulSoup/lxml, and PostgreSQL dependency imports succeeded.")
           EOF
           python -m pip check
 

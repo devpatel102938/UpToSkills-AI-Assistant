@@ -11,6 +11,7 @@
 # hash-verified production container builds (e.g., `pip lock` or `uv pip compile`).
 
 av==13.1.0
+beautifulsoup4==4.15.0
 chromadb==1.5.9
 faster-whisper==1.2.1
 google-genai==3.7.0
