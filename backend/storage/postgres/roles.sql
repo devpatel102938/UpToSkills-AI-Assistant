@@ -1,0 +1,47 @@
+-- ============================================================================
+-- Least-Privilege PostgreSQL Roles Template for UpToSkills Multi-Service DB
+-- ============================================================================
+-- Separates Python RAG persistence (`rag` schema) from Node application tables
+-- (`public` schema) while enforcing NOBYPASSRLS on runtime application traffic.
+--
+-- Apply manually by a PostgreSQL DBA / test provisioner (replace placeholder
+-- passwords before execution; never hardcode real credentials).
+-- ============================================================================
+
+-- 1. Role for Python RAG migrations, schema DDL, and curated KB indexing:
+-- CREATE ROLE uptoskills_rag_migrator WITH LOGIN PASSWORD '<STRONG_MIGRATOR_SECRET>'
+--     NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+-- ALTER SCHEMA rag OWNER TO uptoskills_rag_migrator;
+-- GRANT USAGE, CREATE ON SCHEMA rag TO uptoskills_rag_migrator;
+-- GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA rag TO uptoskills_rag_migrator;
+-- GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA rag TO uptoskills_rag_migrator;
+
+-- 2. Least-privilege runtime role for the Python RAG query / upload service:
+--    MUST be NOSUPERUSER NOBYPASSRLS and NOT table owner so RLS applies cleanly.
+-- CREATE ROLE uptoskills_rag_app WITH LOGIN PASSWORD '<STRONG_APP_SECRET>'
+--     NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+-- REVOKE ALL ON SCHEMA public FROM uptoskills_rag_app;
+-- REVOKE ALL ON ALL TABLES IN SCHEMA rag FROM uptoskills_rag_app;
+-- GRANT USAGE ON SCHEMA rag TO uptoskills_rag_app;
+--
+-- Document ingestion & user retrieval (protected by owner RLS policies):
+-- GRANT SELECT, INSERT, UPDATE, DELETE ON
+--   rag.documents,
+--   rag.document_extractions,
+--   rag.document_chunks,
+--   rag.web_cache_entries
+--   TO uptoskills_rag_app;
+--
+-- Curated KB retrieval (READ-ONLY + RLS InternOps isolation; no writes for runtime app):
+-- GRANT SELECT ON
+--   rag.kb_records,
+--   rag.kb_chunks,
+--   rag.kb_collection_manifests,
+--   rag.schema_migrations
+--   TO uptoskills_rag_app;
+--
+-- Quarantined orphan vectors (`rag.orphan_legacy_vectors`) and checkpoints stay hidden from runtime app role.
+--
+-- Future M4 read-only promotion lookup:
+-- GRANT USAGE ON SCHEMA public TO uptoskills_rag_app;
+-- GRANT SELECT ON public.knowledge_documents TO uptoskills_rag_app;

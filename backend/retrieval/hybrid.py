@@ -341,7 +341,11 @@ class SemanticRetrievalEngine:
         # 4. Enforce fail-closed auth BEFORE embedding when uploaded data or private InternOps is in scope
         needs_upload_branch = decision.retrieval_scope in ("uploaded_documents", "hybrid")
         require_session = bool(isinstance(req.session_id, str) and req.session_id.strip())
-        internops_auth_ok, internops_auth_err = has_valid_trusted_auth(auth_context, require_session=False)
+        internops_auth_ok, internops_auth_err = has_valid_trusted_auth(
+            auth_context,
+            require_session=False,
+            require_internops_scope=True,
+        )
         targeted_private_internops_ids = [
             rid for rid in decision.candidate_record_ids if is_private_internops_evidence(record_id=rid)
         ]
@@ -523,16 +527,22 @@ class SemanticRetrievalEngine:
                 eff_top_k, _cfg.HYBRID_TOP_K_PER_SOURCE
             )
             try:
-                platform_results, platform_metrics = self.platform_retriever.retrieve(
-                    query_text=p7.normalized_query,
-                    query_embedding=query_vector,
-                    top_k=branch_k,
-                    product_filters=decision.product_filters,
-                    candidate_record_ids=effective_candidate_record_ids,
-                    candidate_record_groups=effective_candidate_record_groups,
-                    relation_kind=decision.relation_kind,
-                    min_similarity=req.min_similarity_platform,
-                )
+                import inspect
+
+                plat_kwargs: Dict[str, Any] = {
+                    "query_text": p7.normalized_query,
+                    "query_embedding": query_vector,
+                    "top_k": branch_k,
+                    "product_filters": decision.product_filters,
+                    "candidate_record_ids": effective_candidate_record_ids,
+                    "candidate_record_groups": effective_candidate_record_groups,
+                    "relation_kind": decision.relation_kind,
+                    "min_similarity": req.min_similarity_platform,
+                }
+                plat_sig = inspect.signature(self.platform_retriever.retrieve)
+                if "auth_context" in plat_sig.parameters:
+                    plat_kwargs["auth_context"] = auth_context if internops_auth_ok else None
+                platform_results, platform_metrics = self.platform_retriever.retrieve(**plat_kwargs)
                 platform_ok = True
                 if not internops_auth_ok and platform_results:
                     filtered_platform: List[PlatformChunkEvidence] = []

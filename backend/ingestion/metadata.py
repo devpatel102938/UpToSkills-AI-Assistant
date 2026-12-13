@@ -23,9 +23,37 @@ logger = logging.getLogger("rag.metadata")
 
 
 class MetadataManager:
-    """Manages persistent SQLite storage of document metadata records."""
+    """Manages persistent metadata storage (SQLite legacy or PostgreSQL cutover)."""
 
-    def __init__(self, db_path: Optional[Union[str, Path]] = None):
+    def __new__(
+        cls,
+        db_path: Optional[Union[str, Path]] = None,
+        *,
+        storage_backend: Optional[str] = None,
+        pg_db: Optional[Any] = None,
+        collection_name: Optional[str] = None,
+    ):
+        from backend.storage.factory import resolve_storage_backend
+
+        backend = resolve_storage_backend(
+            storage_backend,
+            has_legacy_override=(db_path is not None),
+            has_pg_override=(pg_db is not None),
+        )
+        if backend == "postgres_pgvector":
+            from backend.storage.postgres_metadata import PostgresMetadataManager
+
+            return PostgresMetadataManager(db=pg_db, collection_name=collection_name)
+        return super().__new__(cls)
+
+    def __init__(
+        self,
+        db_path: Optional[Union[str, Path]] = None,
+        *,
+        storage_backend: Optional[str] = None,
+        pg_db: Optional[Any] = None,
+        collection_name: Optional[str] = None,
+    ):
         self.db_path = Path(db_path or METADATA_DB_PATH).resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
