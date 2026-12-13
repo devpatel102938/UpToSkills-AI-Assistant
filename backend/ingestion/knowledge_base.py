@@ -685,12 +685,23 @@ class KnowledgeBaseManager:
         min_similarity: float = KB_MIN_SIMILARITY,
         strong_similarity: float = KB_STRONG_SIMILARITY,
         embed_function: Optional[Callable[[List[str]], List[List[float]]]] = None,
+        *,
+        storage_backend: Optional[str] = None,
+        pg_kb_store: Optional[Any] = None,
+        pg_db: Optional[Any] = None,
     ):
+        from backend.storage.factory import resolve_storage_backend
+
         resolved_source = (
             source_path
             or os.getenv("UPTOSKILLS_COLLECTION_JSON")
             or os.getenv("RAG_KB_SOURCE_PATH")
             or KB_SOURCE_PATH
+        )
+        self._backend = resolve_storage_backend(
+            storage_backend,
+            has_legacy_override=(persist_dir is not None),
+            has_pg_override=(pg_kb_store is not None or pg_db is not None),
         )
         self.source_path = Path(resolved_source)
         self.persist_dir = Path(persist_dir or CHROMA_PERSIST_DIR)
@@ -702,6 +713,17 @@ class KnowledgeBaseManager:
         self._embed_function = embed_function  # tests only; production loads MiniLM
         self._client = None
         self._model = None
+        if pg_kb_store is not None:
+            self._pg_store = pg_kb_store
+        elif self._backend == "postgres_pgvector":
+            from backend.storage.pgvector_store import PgVectorPlatformKBStore
+
+            self._pg_store = PgVectorPlatformKBStore(
+                db=pg_db,
+                collection_name=self.collection_name,
+            )
+        else:
+            self._pg_store = None
 
     # ------------------------------------------------------------------
     # ChromaDB / embedding
@@ -1128,6 +1150,74 @@ class KnowledgeBaseManager:
             return report
         report.embedding_dimension = emb_dim
 
+        if self._pg_store is not None:
+            pg_records: Dict[str, Dict[str, Any]] = {}
+            pg_chunks: List[Dict[str, Any]] = []
+            for cid, txt, meta, emb in zip(ids, texts, metadatas, embeddings):
+                rid_m = str(meta["record_id"])
+                if rid_m not in pg_records:
+                    pg_records[rid_m] = {
+                        "record_id": rid_m,
+                        "product_id": str(meta.get("product_id", "")),
+                        "product_key": str(meta["product_key"]),
+                        "product_name": str(meta.get("product_name", "")),
+                        "record_title": str(meta.get("record_title", "")),
+                        "source_url": meta.get("source_url") or None,
+                        "status": str(meta.get("status", "")),
+                        "verification_level": str(meta.get("verification_level", "route_only")),
+                        "route_only": bool(meta.get("route_only", True)),
+                        "interactions_pending": bool(meta.get("interactions_pending", True)),
+                        "privacy_checked": bool(meta.get("privacy_checked", False)),
+                        "unverified_summary": str(meta.get("unverified_summary", "")),
+                        "inspected_on": str(meta.get("inspected_on", "")),
+                        "kb_version": self.kb_version,
+                        "source_sha256": report.source_sha256,
+                        "chunk_count": int(meta.get("chunks_in_record", 1)),
+                        "metadata_json": meta,
+                    }
+                pg_chunks.append({"chunk_id": cid, "text": txt, "metadata": meta, "embedding": emb})
+
+            indexed_by_product: Dict[str, int] = {}
+            for rec in pg_records.values():
+                pk = rec["product_key"]
+                indexed_by_product[pk] = indexed_by_product.get(pk, 0) + 1
+
+            manifest_payload = {
+                "kb_version": self.kb_version,
+                "collection_name": self.collection_name,
+                "embedding_model": EMBEDDING_MODEL_NAME,
+                "embedding_dimension": emb_dim,
+                "source_sha256": report.source_sha256,
+                "records_indexed": len(pg_records),
+                "records_by_product": report.records_by_product,
+                "indexed_records_by_product": indexed_by_product,
+                "chunks_indexed": len(pg_chunks),
+                "built_at": datetime.now(timezone.utc).isoformat(),
+            }
+            try:
+                res = self._pg_store.upsert_kb_dataset(
+                    records=list(pg_records.values()),
+                    chunks=pg_chunks,
+                    manifest=manifest_payload,
+                    replace_existing=bool(rebuild),
+                )
+                report.collection_count = res.get("chunks", len(pg_chunks))
+                report.chunks_indexed = len(pg_chunks)
+                report.records_indexed = len(pg_records)
+                report.all_records_accounted = (
+                    report.records_indexed + len(report.records_excluded) + len(report.duplicate_records)
+                    == report.records_found
+                )
+                report.success = report.all_records_accounted and report.records_indexed > 0
+                report.message = (
+                    f"Knowledge base v{self.kb_version} (pgvector) ready: "
+                    f"{report.records_indexed}/{report.records_found} records, {report.chunks_indexed} chunks indexed."
+                )
+            except Exception as exc:
+                report.errors.append(f"pgvector indexing failed: {exc}")
+                report.message = "Knowledge base pgvector build failed; transaction rolled back."
+            return report
+
         # 5b. Snapshot existing working index before modifying ChromaDB ---
         client = self._get_client()
         snapshot = self._snapshot_collection(client)
@@ -1255,6 +1345,11 @@ class KnowledgeBaseManager:
     # ------------------------------------------------------------------
 
     def get_collection_count(self) -> int:
+        if self._pg_store is not None:
+            try:
+                return self._pg_store.count()
+            except Exception:
+                return 0
         try:
             col = self._get_existing_collection()
             return col.count() if col is not None else 0
@@ -1263,6 +1358,41 @@ class KnowledgeBaseManager:
 
     def status(self) -> Dict[str, Any]:
         """Describes whether the persisted knowledge base is verified and ready to query."""
+        if self._pg_store is not None:
+            manifest = self._pg_store.get_manifest() or {}
+            stats = self._pg_store.summary_stats()
+            issues: List[str] = []
+            if not manifest:
+                issues.append("Knowledge base manifest is missing in PostgreSQL.")
+            count = int(stats.get("chunk_count") or 0)
+            verified_records = int(stats.get("verified_records_count") or 0)
+            actual_dim = stats.get("embedding_dimension")
+            if count <= 0:
+                issues.append(f"PostgreSQL pgvector KB '{self.collection_name}' is empty (0 chunks).")
+            if manifest:
+                if manifest.get("chunks_indexed") != count:
+                    issues.append(
+                        f"Chunk count mismatch: pgvector holds {count}, manifest expects {manifest.get('chunks_indexed')}."
+                    )
+                if manifest.get("records_indexed") != verified_records:
+                    issues.append(
+                        f"Record count mismatch: pgvector holds {verified_records} records, manifest expects {manifest.get('records_indexed')}."
+                    )
+            return {
+                "ready": len(issues) == 0,
+                "readiness_issues": issues,
+                "storage_backend": "postgres_pgvector",
+                "kb_version": self.kb_version,
+                "collection_name": self.collection_name,
+                "chunk_count": count,
+                "records_indexed": manifest.get("records_indexed"),
+                "verified_records_count": verified_records,
+                "records_by_product": manifest.get("records_by_product"),
+                "embedding_model": manifest.get("embedding_model", EMBEDDING_MODEL_NAME),
+                "embedding_dimension": actual_dim,
+                "built_at": manifest.get("built_at"),
+                "source_changed_since_build": None,
+            }
         manifest: Dict[str, Any] = {}
         manifest_valid = False
         if self.manifest_path.is_file():
@@ -1395,6 +1525,8 @@ class KnowledgeBaseManager:
 
     def get_record(self, record_id: str) -> List[Dict[str, Any]]:
         """Returns every stored chunk of a record, in order. No embedding needed."""
+        if self._pg_store is not None:
+            return self._pg_store.get_record(record_id)
         col = self._get_existing_collection()
         if col is None:
             return []
@@ -1450,22 +1582,42 @@ class KnowledgeBaseManager:
         out["product_filter"] = applied
 
         try:
-            collection = self._get_existing_collection()
-            total = collection.count() if collection is not None else 0
-            if total == 0:
-                out.update(status="kb_empty", message="Knowledge base is empty. Run the Phase 6 build first.",
-                           grounding_notice="No knowledge is available. Do not answer from memory.")
-                return out
+            if self._pg_store is not None:
+                total = self._pg_store.count()
+                if total == 0:
+                    out.update(status="kb_empty", message="Knowledge base is empty. Run the Phase 6 build first.",
+                               grounding_notice="No knowledge is available. Do not answer from memory.")
+                    return out
+                n_results = min(total, max(top_k * 6, 40))
+                where_filter = {"product_key": applied} if applied else None
+                pg_ids, pg_docs, pg_metas, pg_dists = self._pg_store.query_chunks(
+                    query_embedding=self._embed([cleaned])[0],
+                    n_results=n_results,
+                    where=where_filter,
+                )
+                raw = {
+                    "ids": [pg_ids],
+                    "documents": [pg_docs],
+                    "metadatas": [pg_metas],
+                    "distances": [pg_dists],
+                }
+            else:
+                collection = self._get_existing_collection()
+                total = collection.count() if collection is not None else 0
+                if total == 0:
+                    out.update(status="kb_empty", message="Knowledge base is empty. Run the Phase 6 build first.",
+                               grounding_notice="No knowledge is available. Do not answer from memory.")
+                    return out
 
-            n_results = min(total, max(top_k * 6, 40))
-            kwargs: Dict[str, Any] = {
-                "query_embeddings": self._embed([cleaned]),
-                "n_results": n_results,
-                "include": ["documents", "metadatas", "distances"],
-            }
-            if applied:
-                kwargs["where"] = {"product_key": applied}
-            raw = collection.query(**kwargs)
+                n_results = min(total, max(top_k * 6, 40))
+                kwargs: Dict[str, Any] = {
+                    "query_embeddings": self._embed([cleaned]),
+                    "n_results": n_results,
+                    "include": ["documents", "metadatas", "distances"],
+                }
+                if applied:
+                    kwargs["where"] = {"product_key": applied}
+                raw = collection.query(**kwargs)
         except Exception as exc:
             logger.error("KB retrieval failed: %s", exc)
             out.update(status="error", message=f"Retrieval failed: {exc}",
