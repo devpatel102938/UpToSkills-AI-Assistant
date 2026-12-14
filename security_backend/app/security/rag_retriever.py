@@ -51,7 +51,7 @@ def allowed_kb_scopes_for_role(role: str) -> list[str]:
     r = (role or "public").lower()
     if r == "admin":
         return ["public", "intern", "admin"]
-    if r == "intern":
+    if r in ("intern", "team_lead"):
         return ["public", "intern"]
     return ["public"]
 

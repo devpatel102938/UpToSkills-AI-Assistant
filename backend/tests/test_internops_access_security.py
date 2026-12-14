@@ -239,7 +239,11 @@ def test_unauthenticated_test7_and_forged_auth_fail_closed_while_public_and_auth
     orch: RAGPipelineOrchestrator = env["orch"]
     adapter: LocalAssistantAdapter = env["adapter"]
     llm_calls: Dict[str, int] = env["llm_calls"]
-    valid_auth = TestingAuthProvider().authenticate(user_id="intern_user", session_id="sess_intern_1")
+    valid_auth = TestingAuthProvider().authenticate(
+        user_id="intern_user",
+        session_id="sess_intern_1",
+        roles=("intern",),
+    )
 
     # 1. Exact Test 7 failure scenarios (auth_context=None) must return ZERO private evidence & zero protected URLs
     private_queries = [
@@ -530,7 +534,11 @@ def test_defense_in_depth_live_web_policy_eval_context_validator_generator_and_f
     assert any(e.code == "UNAUTHORIZED_INTERNOPS" for e in stub_denied.errors)
     assert "internops.uptoskills.com/" not in json.dumps(stub_denied.model_dump())
 
-    stub_auth = TestingAuthProvider().authenticate(user_id="intern_stub", session_id="s_stub")
+    stub_auth = TestingAuthProvider().authenticate(
+        user_id="intern_stub",
+        session_id="s_stub",
+        roles=("intern",),
+    )
     stub_allowed = stub_orch.run("Where can I find my assigned tasks in InternOps?", auth_context=stub_auth)
     assert stub_calls["count"] == 1
     assert stub_allowed.grounded is True

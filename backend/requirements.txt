@@ -31,6 +31,10 @@ sentence-transformers>=2.2.2
 httpx>=0.28.0
 google-genai>=1.0.0
 
+# M2-A: Internal Node-to-Python RAG API Service
+fastapi>=0.115.0,<1.0.0
+uvicorn>=0.32.0,<1.0.0
+
 # W1.2a: Live Official Website HTML Extraction
 beautifulsoup4>=4.12.0
 

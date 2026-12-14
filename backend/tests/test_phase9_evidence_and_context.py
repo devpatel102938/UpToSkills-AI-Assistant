@@ -607,8 +607,8 @@ def test_end_to_end_phase8_to_phase9_with_auth_isolation_and_live_db_untouched(t
     )
 
     provider = TestingAuthProvider()
-    alice = provider.authenticate(user_id="alice", session_id="s_alice")
-    bob = provider.authenticate(user_id="bob", session_id="s_bob")
+    alice = provider.authenticate(user_id="alice", session_id="s_alice", roles=("intern",))
+    bob = provider.authenticate(user_id="bob", session_id="s_bob", roles=("intern",))
 
     ing_res = pipeline.process_authenticated_file(
         filename="alice_notes.txt",

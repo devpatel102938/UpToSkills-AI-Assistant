@@ -94,11 +94,12 @@ jobs:
           ]
           print(f"Installed packages={len(installed)}, cuda_or_nvidia_packages={cuda_pkgs}")
           assert not cuda_pkgs, f"Unexpected CUDA/NVIDIA packages installed in CI: {cuda_pkgs}"
-          for mod in ("torch", "bs4", "lxml", "sentence_transformers", "chromadb", "psycopg", "psycopg_pool", "pgvector", "pytest", "streamlit", "pydantic"):
+          for mod in ("torch", "bs4", "lxml", "fastapi", "uvicorn", "sentence_transformers", "chromadb", "psycopg", "psycopg_pool", "pgvector", "pytest", "streamlit", "pydantic"):
               __import__(mod)
+          import backend.internal_rag_api
           import backend.storage.postgres_db
           import backend.retrieval.live_web
-          print("Core RAG, BeautifulSoup/lxml, and PostgreSQL dependency imports succeeded.")
+          print("Core RAG, FastAPI/Uvicorn, BeautifulSoup/lxml, and PostgreSQL dependency imports succeeded.")
           EOF
           python -m pip check
 
@@ -331,9 +332,10 @@ jobs:
             backend/tests/test_stage4_benchmark.py \
             -v --junitxml=ci_phase7_10_results.xml
 
-      - name: 7. Run W1 security, cache, policy, fusion, and provenance regression tests
+      - name: 7. Run W1 & M2-A security, cache, policy, fusion, and provenance regression tests
         run: |
           python -m pytest \
+            backend/tests/test_m2a_auth_and_internal_api.py \
             backend/tests/test_internops_access_security.py \
             backend/tests/test_live_web_security.py \
             backend/tests/test_live_web_cache.py \
@@ -351,7 +353,7 @@ jobs:
               ("Offline PostgreSQL & Migration", "ci_offline_pg_results.xml"),
               ("Live PostgreSQL RLS & Pooling", "ci_live_pg_results.xml"),
               ("Phase 7-10 & Core Regression", "ci_phase7_10_results.xml"),
-              ("W1 Security & Provenance", "ci_w1_results.xml"),
+              ("W1 & M2-A Security & Provenance", "ci_w1_results.xml"),
           ]
           lines = [
               "## PostgreSQL + pgvector & RAG CI Outcomes",
