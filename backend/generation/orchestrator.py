@@ -12,14 +12,14 @@ Connects:
 from __future__ import annotations
 
 import time
-from typing import Any, List, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Sequence, Union
 
 from backend.generation.generator import AnswerGenerator
 from backend.generation.models import AnswerGenerationResult
 from backend.llm.fallback_router import FallbackLLMRouter
-from backend.query.models import QueryAnalysisResult
+from backend.query.models import ClarificationState, ConversationTurn, QueryAnalysisResult
 from backend.query.understanding import QueryUnderstandingEngine, get_query_engine
-from backend.retrieval.auth import TrustedAuthContext
+from backend.retrieval.auth import AUTH_DENIAL_ERROR_CODES, TrustedAuthContext
 from backend.retrieval.context_builder import ContextBuilder
 from backend.retrieval.evidence_evaluator import EvidenceEvaluator
 from backend.retrieval.hybrid import SemanticRetrievalEngine, get_retrieval_engine
@@ -71,6 +71,9 @@ class RAGPipelineOrchestrator:
         session_id: Optional[str] = None,
         use_llm_evaluation: Optional[bool] = None,
         raise_on_security_error: bool = False,
+        conversation_history: Optional[Sequence[ConversationTurn | Dict[str, str]]] = None,
+        clarification_state: Optional[ClarificationState] = None,
+        assistant_scope: Literal["public", "interns_os"] = "public",
     ) -> AnswerGenerationResult:
         """Executes Phases 7 -> 8 -> 9 -> 10 sequentially and returns `AnswerGenerationResult`."""
         t0 = time.perf_counter()
@@ -88,13 +91,28 @@ class RAGPipelineOrchestrator:
                 session_id=session_id,
             )
 
-        # Phase 7: Query Understanding & Domain Classification
+        # Phase 7: Query Understanding & Domain Classification (contextual when M1 state/history supplied)
         t_q = time.perf_counter()
-        query_analysis: QueryAnalysisResult = req.phase7_analysis or self.query_engine.analyze(
-            raw_query
-        )
+        if req.phase7_analysis is not None:
+            query_analysis = req.phase7_analysis
+        elif conversation_history is not None or clarification_state is not None:
+            query_analysis = self.query_engine.analyze_with_context(
+                raw_query,
+                conversation_history=conversation_history,
+                clarification_state=clarification_state,
+                assistant_scope=assistant_scope,
+            )
+        else:
+            query_analysis = self.query_engine.analyze(raw_query)
         query_ms = round((time.perf_counter() - t_q) * 1000.0, 2)
-        req_with_p7 = req.model_copy(update={"phase7_analysis": query_analysis})
+
+        effective_query = (query_analysis.effective_query or "").strip() or raw_query
+        req_with_p7 = req.model_copy(
+            update={
+                "query": effective_query if query_analysis.resolved_from_context else req.query,
+                "phase7_analysis": query_analysis,
+            }
+        )
 
         # Short-circuit empty/invalid or ambiguous/OOD (when no uploaded docs targeted) safely
         # while still letting SemanticRetrievalEngine enforce upload auth boundaries when needed.
@@ -138,6 +156,32 @@ class RAGPipelineOrchestrator:
             ),
             2,
         )
+        final_answer.original_query = query_analysis.original_query or raw_query
+        final_answer.effective_query = effective_query
+        final_answer.resolved_from_context = bool(query_analysis.resolved_from_context)
+
+        has_auth_denial = any(
+            e.category == "auth" or e.code in AUTH_DENIAL_ERROR_CODES
+            for e in final_answer.errors
+        )
+        if has_auth_denial:
+            final_answer.clarification_state = ClarificationState(pending=False)
+        elif final_answer.needs_clarification:
+            existing_state = query_analysis.clarification_state
+            if existing_state is not None and existing_state.pending:
+                final_answer.clarification_state = existing_state
+            else:
+                final_answer.clarification_state = ClarificationState(
+                    pending=True,
+                    reason=final_answer.clarification_reason,
+                    candidate_domains=list(query_analysis.candidate_domains),
+                    candidate_record_ids=list(query_analysis.candidate_record_ids),
+                    original_query=final_answer.original_query,
+                    clarification_turns=1,
+                )
+        else:
+            final_answer.clarification_state = ClarificationState(pending=False)
+
         final_answer.latency_ms = total_ms
         final_answer.stage_latencies_ms = {
             "query_understanding_ms": query_ms,

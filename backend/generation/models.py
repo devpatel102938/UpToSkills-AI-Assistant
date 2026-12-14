@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 from backend.llm.models import RoutingMetadata
+from backend.query.models import ClarificationState
 from backend.retrieval.models import SourceType
 
 ResponseStatus = Literal[
@@ -148,6 +149,10 @@ class AnswerGenerationResult(BaseModel):
     needs_clarification: bool = False
     clarification_reason: Optional[str] = None
     clarification_questions: List[str] = Field(default_factory=list)
+    original_query: str = ""
+    effective_query: str = ""
+    resolved_from_context: bool = False
+    clarification_state: Optional[ClarificationState] = None
     contradictions: List[Dict[str, Any]] = Field(default_factory=list)
     escalation: EscalationRecommendation = Field(default_factory=EscalationRecommendation)
     provider_metadata: Optional[RoutingMetadata] = None

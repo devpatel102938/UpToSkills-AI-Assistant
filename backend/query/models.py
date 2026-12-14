@@ -53,6 +53,24 @@ class PreprocessedQuery(BaseModel):
     invalid_reason: Optional[str] = None
 
 
+class ConversationTurn(BaseModel):
+    """Single server-managed conversation turn used for bounded M1 context resolution."""
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ClarificationState(BaseModel):
+    """Persistent server-side clarification tracking state across conversation turns."""
+
+    pending: bool = False
+    reason: Optional[str] = None
+    candidate_domains: List[ProductDomain] = Field(default_factory=list)
+    candidate_record_ids: List[str] = Field(default_factory=list)
+    original_query: Optional[str] = None
+    clarification_turns: int = Field(default=0, ge=0)
+
+
 class CatalogEntry(BaseModel):
     """Canonical module/feature entry built read-only from the Phase 6 JSON collection."""
 
@@ -114,6 +132,9 @@ class QueryAnalysisResult(BaseModel):
     candidate_domains: List[ProductDomain] = Field(default_factory=list)
     candidate_record_ids: List[str] = Field(default_factory=list)
     matched_record_route_only: Optional[bool] = None
+    effective_query: str = ""
+    resolved_from_context: bool = False
+    clarification_state: Optional[ClarificationState] = None
     signals: Dict[str, Any] = Field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
