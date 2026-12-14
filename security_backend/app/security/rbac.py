@@ -11,9 +11,13 @@ from app.security.auth import CallerIdentity, resolve_caller_identity
 
 RBAC_MATRIX: dict[str, frozenset[str]] = {
     "public": frozenset({"ai:public", "conversations:own"}),
+    "candidate": frozenset({"ai:public", "conversations:own", "documents:upload_own", "voice:use"}),
     "user": frozenset({"ai:public", "conversations:own", "documents:upload_own", "voice:use"}),
     "student": frozenset({"ai:public", "conversations:own", "documents:upload_own", "voice:use"}),
     "intern": frozenset(
+        {"ai:public", "ai:interns_os", "conversations:own", "documents:upload_own", "voice:use"}
+    ),
+    "team_lead": frozenset(
         {"ai:public", "ai:interns_os", "conversations:own", "documents:upload_own", "voice:use"}
     ),
     "security_auditor": frozenset({"ai:public", "kb:read", "security:read"}),

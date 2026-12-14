@@ -351,7 +351,11 @@ def test_isolated_full_kb_benchmark_reproducibility_and_reports(
     kb_hash_before = hashlib.sha256(KB_SOURCE_PATH.read_bytes()).hexdigest()
 
     # Run deterministic offline subset across representative categories twice and confirm reproducibility
-    bench_auth = TestingAuthProvider().authenticate(user_id="stage4_benchmark_eval", session_id="bench_s1")
+    bench_auth = TestingAuthProvider().authenticate(
+        user_id="stage4_benchmark_eval",
+        session_id="bench_s1",
+        roles=("intern",),
+    )
     rep1 = run_stage4_benchmark(
         max_cases=8,
         categories=["direct_factual", "unanswerable"],

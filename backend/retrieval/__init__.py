@@ -4,17 +4,22 @@ Phase 8 Package: Multi-Source Semantic Retrieval & Access-Controlled RAG Engine.
 
 from backend.retrieval.auth import (
     AUTH_DENIAL_ERROR_CODES,
+    CANONICAL_PLATFORM_ROLES,
+    INTERNOPS_AUTHORIZED_ROLES,
     PUBLIC_INTERNOPS_RECORD_IDS,
+    PUBLIC_PLATFORM_ROLES,
     AuthenticationError,
     AuthenticationNotConfiguredError,
     AuthProvider,
     AuthorizationError,
+    NodeGatewayAuthProvider,
     TestingAuthProvider,
     TrustedAuthContext,
     UnconfiguredAuthProvider,
     has_valid_trusted_auth,
     is_private_internops_evidence,
     is_protected_internops_url,
+    resolve_auth_scope,
     validate_trusted_auth,
 )
 from backend.retrieval.embeddings import (
@@ -98,6 +103,9 @@ from backend.retrieval.uploaded import UploadedDocumentRetriever, UploadedRetrie
 
 __all__ = [
     "AUTH_DENIAL_ERROR_CODES",
+    "CANONICAL_PLATFORM_ROLES",
+    "INTERNOPS_AUTHORIZED_ROLES",
+    "PUBLIC_PLATFORM_ROLES",
     "AuthProvider",
     "PUBLIC_INTERNOPS_RECORD_IDS",
     "AuthenticationError",
@@ -137,6 +145,7 @@ __all__ = [
     "PlatformKBRetrievalError",
     "PlatformKBRetriever",
     "QueryEmbeddingError",
+    "NodeGatewayAuthProvider",
     "QueryEmbeddingService",
     "RedirectSecurityError",
     "RelevanceLabel",
@@ -171,6 +180,7 @@ __all__ = [
     "is_private_internops_evidence",
     "is_protected_internops_url",
     "merge_web_evidence_into_retrieval_result",
+    "resolve_auth_scope",
     "resolve_official_web_sources",
     "resolve_retrieval_scope",
     "validate_official_url",

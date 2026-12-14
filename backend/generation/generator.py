@@ -27,6 +27,7 @@ from backend.retrieval.auth import (
     AuthorizationError,
     TrustedAuthContext,
     is_private_internops_evidence,
+    resolve_auth_scope,
     validate_trusted_auth,
 )
 from backend.retrieval.phase9_models import (
@@ -592,10 +593,12 @@ class AnswerGenerator:
 
         has_auth_error = any(e.category == "auth" or e.code in AUTH_DENIAL_ERROR_CODES for e in errors)
         allowed_owner_user_id: Optional[str] = None
+        internops_scope_authorized = False
         if auth_context is not None:
             try:
                 verified_auth = validate_trusted_auth(auth_context)
                 allowed_owner_user_id = verified_auth.user_id
+                internops_scope_authorized = resolve_auth_scope(verified_auth) == "internops"
             except (AuthenticationError, AuthorizationError) as exc:
                 has_auth_error = True
                 errors.append(
@@ -613,7 +616,7 @@ class AnswerGenerator:
             else bool(enforce_internops_auth)
         )
         exclude_private_internops = has_auth_error or (
-            effective_enforce_internops and allowed_owner_user_id is None
+            effective_enforce_internops and not internops_scope_authorized
         )
         blocked_counts: Dict[str, int] = {}
         context_bundle, blocked_total = _filter_authorized_context_bundle(

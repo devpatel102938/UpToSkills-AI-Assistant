@@ -13,10 +13,17 @@ Security invariants:
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import os
 import posixpath
 import re
+import threading
+import time
 from abc import ABC, abstractmethod
+from collections import OrderedDict
 from typing import Any, Mapping, Optional, Tuple
 from urllib.parse import unquote, urlsplit
 
@@ -201,7 +208,7 @@ class TestingAuthProvider(AuthProvider):
         session_id: Optional[str] = None,
         user_id: Optional[str] = None,
         tenant_id: Optional[str] = None,
-        roles: Tuple[str, ...] = ("student",),
+        roles: Tuple[str, ...] = ("candidate",),
     ) -> TrustedAuthContext:
         env = (
             os.getenv("RAG_ENV")
@@ -252,19 +259,189 @@ def validate_trusted_auth(
     return auth_context
 
 
+CANONICAL_PLATFORM_ROLES = frozenset({"candidate", "intern", "team_lead", "admin"})
+INTERNOPS_AUTHORIZED_ROLES = frozenset({"intern", "team_lead", "admin"})
+PUBLIC_PLATFORM_ROLES = frozenset({"candidate", "public", "user", "student", "corporate", "campus", "guest"})
+
 PUBLIC_INTERNOPS_RECORD_IDS = frozenset({"INTERNOPS-PORTAL-001"})
-_INTERNOPS_ELIGIBLE_ROLES = frozenset({
-    "intern",
-    "internops",
-    "admin",
-    "student",
-    "faculty",
-    "hr",
-    "corporate",
-    "mentor",
-    "manager",
-    "staff",
-})
+_INTERNOPS_ELIGIBLE_ROLES = frozenset({"intern", "team_lead", "admin", "internops"})
+
+
+def _b64url_decode(segment: str) -> bytes:
+    padded = segment + "=" * (-len(segment) % 4)
+    return base64.urlsafe_b64decode(padded.encode("ascii"))
+
+
+class _ReplayJtiCache:
+    """Thread-safe bounded TTL cache rejecting replayed S2S JWT IDs (`jti`)."""
+
+    def __init__(self, max_entries: int = 8192) -> None:
+        self._lock = threading.Lock()
+        self._entries: "OrderedDict[str, float]" = OrderedDict()
+        self._max_entries = max_entries
+
+    def check_and_record(self, jti: str, exp: float, now: float) -> bool:
+        with self._lock:
+            expired_keys = [k for k, v in self._entries.items() if v <= now]
+            for k in expired_keys:
+                self._entries.pop(k, None)
+            if jti in self._entries:
+                return False
+            self._entries[jti] = exp
+            while len(self._entries) > self._max_entries:
+                self._entries.popitem(last=False)
+            return True
+
+
+_DEFAULT_S2S_REPLAY_CACHE = _ReplayJtiCache()
+
+
+class NodeGatewayAuthProvider(AuthProvider):
+    """
+    Production server-to-server AuthProvider verifying short-lived HS256 assertions
+    minted by the authoritative UpToSkills Node API backend.
+
+    Fails closed when shared secret is absent, signature fails, claims are expired,
+    `jti` is missing/replayed, role claims are uncanonical, or a privileged role lacks
+    `email_verified=True`.
+    """
+
+    EXPECTED_ISSUER = "uptoskills-node-api"
+    EXPECTED_AUDIENCE = "uptoskills-python-rag"
+    MAX_TTL_SECONDS = 300
+    MAX_CLOCK_SKEW_SECONDS = 15
+
+    def __init__(
+        self,
+        *,
+        shared_secret: Optional[str] = None,
+        replay_cache: Optional[_ReplayJtiCache] = None,
+    ) -> None:
+        self._explicit_secret = shared_secret
+        self._replay_cache = replay_cache or _DEFAULT_S2S_REPLAY_CACHE
+
+    def _resolve_secret(self) -> str:
+        secret = (
+            self._explicit_secret
+            if self._explicit_secret is not None
+            else (
+                os.getenv("RAG_INTERNAL_AUTH_SECRET")
+                or os.getenv("NODE_PYTHON_AUTH_SECRET")
+                or ""
+            )
+        ).strip()
+        if len(secret) < 16:
+            raise AuthenticationNotConfiguredError(
+                "Internal Node-to-Python auth secret (RAG_INTERNAL_AUTH_SECRET) is not configured."
+            )
+        return secret
+
+    def authenticate(
+        self,
+        *,
+        token: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> TrustedAuthContext:
+        ctx, _claims = self.authenticate_with_claims(token=token, session_id=session_id)
+        return ctx
+
+    def authenticate_with_claims(
+        self,
+        *,
+        token: Optional[str] = None,
+        session_id: Optional[str] = None,
+        allow_anonymous: bool = False,
+    ) -> Tuple[Optional[TrustedAuthContext], Mapping[str, Any]]:
+        secret = self._resolve_secret()
+        raw_token = (token or "").strip()
+        if raw_token.lower().startswith("bearer "):
+            raw_token = raw_token.split(" ", 1)[1].strip()
+        if not raw_token:
+            raise AuthenticationError("Missing internal Node-to-Python authentication token.")
+
+        parts = raw_token.split(".")
+        if len(parts) != 3:
+            raise AuthenticationError("Malformed internal authentication JWT.")
+        header_b64, payload_b64, sig_b64 = parts
+        try:
+            header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
+            payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+            provided_sig = _b64url_decode(sig_b64)
+        except Exception as exc:
+            raise AuthenticationError("Invalid base64/JSON encoding in internal JWT.") from exc
+
+        if not isinstance(header, dict) or not isinstance(payload, dict):
+            raise AuthenticationError("Invalid JWT header or payload object.")
+        if header.get("alg") != "HS256":
+            raise AuthenticationError("Unsupported JWT algorithm; HS256 required.")
+
+        signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+        expected_sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+        if not hmac.compare_digest(provided_sig, expected_sig):
+            raise AuthenticationError("Invalid internal authentication token signature.")
+
+        now = time.time()
+        if payload.get("iss") != self.EXPECTED_ISSUER:
+            raise AuthenticationError("Invalid internal token issuer.")
+        if payload.get("aud") != self.EXPECTED_AUDIENCE:
+            raise AuthenticationError("Invalid internal token audience.")
+
+        iat = payload.get("iat")
+        exp = payload.get("exp")
+        if not isinstance(iat, (int, float)) or not isinstance(exp, (int, float)):
+            raise AuthenticationError("Internal token missing numeric iat/exp claims.")
+        if exp <= now - self.MAX_CLOCK_SKEW_SECONDS:
+            raise AuthenticationError("Internal authentication token expired.")
+        if iat > now + self.MAX_CLOCK_SKEW_SECONDS:
+            raise AuthenticationError("Internal authentication token issued in the future.")
+        if (exp - iat) > self.MAX_TTL_SECONDS:
+            raise AuthenticationError("Internal authentication token TTL exceeds allowed maximum.")
+
+        jti = str(payload.get("jti") or "").strip()
+        if not jti:
+            raise AuthenticationError("Internal authentication token missing jti.")
+        if not self._replay_cache.check_and_record(jti, float(exp) + self.MAX_CLOCK_SKEW_SECONDS, now):
+            raise AuthenticationError("Replayed internal authentication token rejected.")
+
+        raw_roles = payload.get("roles")
+        if isinstance(raw_roles, str):
+            raw_roles = [raw_roles]
+        if not isinstance(raw_roles, (list, tuple)) or not raw_roles:
+            raise AuthorizationError("Internal authentication token missing canonical role claims.")
+        norm_roles = tuple(str(r).strip().lower() for r in raw_roles if isinstance(r, str) and r.strip())
+        if not norm_roles or any(r not in CANONICAL_PLATFORM_ROLES for r in norm_roles):
+            raise AuthorizationError("Internal authentication token contains non-canonical role.")
+
+        is_anonymous = bool(payload.get("anonymous") is True)
+        sub = str(payload.get("sub") or "").strip()
+        if is_anonymous:
+            if any(r in INTERNOPS_AUTHORIZED_ROLES for r in norm_roles):
+                raise AuthorizationError("Anonymous requests cannot hold privileged roles.")
+            if not allow_anonymous:
+                raise AuthenticationError("Anonymous service assertion cannot mint TrustedAuthContext.")
+            return None, payload
+
+        if not sub or sub.lower() in _RESERVED_SENTINELS:
+            raise AuthenticationError("Internal authentication token missing valid subject.")
+
+        if any(r in INTERNOPS_AUTHORIZED_ROLES for r in norm_roles):
+            if payload.get("email_verified") is not True:
+                raise AuthorizationError(
+                    "Verified email is required for privileged InternOps or admin role access."
+                )
+
+        token_sid = str(payload.get("session_id") or "").strip() or None
+        if session_id and token_sid and session_id.strip() != token_sid:
+            raise AuthorizationError("Internal token session_id mismatch.")
+
+        ctx = self._seal_context(
+            user_id=sub,
+            session_id=token_sid or session_id,
+            tenant_id=str(payload.get("tenant_id") or "").strip() or None,
+            auth_method="node_s2s_hs256",
+            roles=norm_roles,
+        )
+        return ctx, payload
 AUTH_DENIAL_ERROR_CODES = frozenset(
     {
         "MISSING_AUTH_CONTEXT",

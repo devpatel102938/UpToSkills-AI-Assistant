@@ -220,7 +220,7 @@ def test_empirical_cosine_distance_matches_similarity_formula(isolated_env):
     engine: SemanticRetrievalEngine = isolated_env["engine"]
     pipe: IngestionPipeline = isolated_env["pipeline"]
     provider: TestingAuthProvider = isolated_env["provider"]
-    alice = provider.authenticate(user_id="alice", session_id="s1")
+    alice = provider.authenticate(user_id="alice", session_id="s1", roles=("intern",))
 
     pipe.process_authenticated_file(
         "pca_notes.txt",
@@ -397,7 +397,7 @@ def test_uploaded_doc_isolation_session_auth_and_quarantine(isolated_env):
 def test_platform_kb_retrieval_domains_transitions_comparisons_and_route_only(isolated_env):
     engine: SemanticRetrievalEngine = isolated_env["engine"]
     provider: TestingAuthProvider = isolated_env["provider"]
-    alice = provider.authenticate(user_id="alice", session_id="s1")
+    alice = provider.authenticate(user_id="alice", session_id="s1", roles=("intern",))
 
     # Even if user has auth_context / uploads, pure platform query routes strictly to KB
     r_tasks = engine.retrieve("Where can I find my assigned tasks in InternOps?", auth_context=alice)
@@ -710,7 +710,7 @@ def test_def02_section_aware_ranking_and_legacy_fallback(tmp_path: Path, shared_
     )
 
     # 2. InternOps task navigation query (authorized user)
-    alice_def02 = TestingAuthProvider().authenticate(user_id="alice_def02", session_id="s_def02")
+    alice_def02 = TestingAuthProvider().authenticate(user_id="alice_def02", session_id="s_def02", roles=("intern",))
     r_tasks = engine.retrieve(
         "Where can I find my assigned tasks in InternOps?",
         auth_context=alice_def02,
@@ -915,7 +915,7 @@ def test_stage4b_multi_record_full_kb_coverage_and_phase9_safety(tmp_path: Path,
         metadata_manager=MetadataManager(db_path=tmp_path / "full_kb_meta.db"),
     )
     evaluator = EvidenceEvaluator(enable_llm_evaluation=False)
-    alice_full = TestingAuthProvider().authenticate(user_id="alice_full_kb", session_id="s_full_kb")
+    alice_full = TestingAuthProvider().authenticate(user_id="alice_full_kb", session_id="s_full_kb", roles=("intern",))
 
     expectations = [
         (

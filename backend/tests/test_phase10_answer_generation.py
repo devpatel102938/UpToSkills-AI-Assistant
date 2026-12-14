@@ -668,7 +668,7 @@ def test_end_to_end_phase7_to_phase10_orchestration_and_auth_boundary(tmp_path: 
     )
 
     provider = TestingAuthProvider()
-    alice = provider.authenticate(user_id="alice", session_id="s_alice")
+    alice = provider.authenticate(user_id="alice", session_id="s_alice", roles=("intern",))
     bob = provider.authenticate(user_id="bob", session_id="s_bob")
 
     ing = pipeline.process_authenticated_file(
@@ -753,7 +753,7 @@ def test_end_to_end_phase7_to_phase10_orchestration_and_auth_boundary(tmp_path: 
 
 
 def test_controlled_evaluation_dataset_and_metrics(tmp_path: Path):
-    eval_auth = TestingAuthProvider().authenticate(user_id="phase10_eval_user", session_id="p10_eval")
+    eval_auth = TestingAuthProvider().authenticate(user_id="phase10_eval_user", session_id="p10_eval", roles=("intern",))
     report = run_evaluation_suite(live=False, work_dir=tmp_path, auth_context=eval_auth)
     assert report["case_count"] == 7
     assert report["citation_validity"] == 1.0
@@ -788,7 +788,7 @@ def test_stage2b_def14_eval_separates_citation_validity_from_precision(tmp_path:
     }
     ds_path = tmp_path / "split_eval.json"
     ds_path.write_text(json.dumps(custom_ds), encoding="utf-8")
-    eval_auth = TestingAuthProvider().authenticate(user_id="phase10_eval_user", session_id="p10_eval")
+    eval_auth = TestingAuthProvider().authenticate(user_id="phase10_eval_user", session_id="p10_eval", roles=("intern",))
     report = run_evaluation_suite(dataset_path=ds_path, live=False, work_dir=tmp_path, auth_context=eval_auth)
     assert report["citation_validity"] == 1.0
     assert report["citation_precision"] == 0.0
@@ -886,7 +886,7 @@ def test_def05_preserves_retrieved_sources_on_generation_failure_with_ownership_
         ),
     )
 
-    alice_auth = TestingAuthProvider().authenticate(user_id="alice", session_id="sess_a")
+    alice_auth = TestingAuthProvider().authenticate(user_id="alice", session_id="sess_a", roles=("intern",))
     r_fail = AnswerGenerator(llm_router=failing_router).generate(
         ctx,
         auth_context=alice_auth,
@@ -939,7 +939,7 @@ def test_def05_preserves_retrieved_sources_on_generation_failure_with_ownership_
     assert r_ok.source_metadata[0]["provenance_role"] == "cited_in_answer"
 
     # 7. Ownership enforcement blocks another user (`bob`) or forged auth from seeing Alice's doc
-    bob_auth = TestingAuthProvider().authenticate(user_id="bob", session_id="sess_b")
+    bob_auth = TestingAuthProvider().authenticate(user_id="bob", session_id="sess_b", roles=("intern",))
     r_bob = AnswerGenerator(llm_router=failing_router).generate(
         ctx,
         auth_context=bob_auth,
