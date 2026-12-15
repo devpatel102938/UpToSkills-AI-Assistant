@@ -8,7 +8,7 @@ Provides a clean public class (QueryUnderstandingEngine) and function
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, Literal, Optional, Sequence
 
 from backend.query.catalog import CANONICAL_PRODUCT_NAMES, KnowledgeCatalog
 from backend.query.classifier import (
@@ -16,7 +16,13 @@ from backend.query.classifier import (
     IntentClassifier,
     compute_overall_confidence,
 )
-from backend.query.models import QueryAnalysisResult, QueryConfig
+from backend.query.memory import resolve_contextual_query
+from backend.query.models import (
+    ClarificationState,
+    ConversationTurn,
+    QueryAnalysisResult,
+    QueryConfig,
+)
 from backend.query.preprocessor import preprocess_query
 
 
@@ -141,6 +147,16 @@ class QueryUnderstandingEngine:
             candidate_domains=domain_res.candidate_domains,
             candidate_record_ids=domain_res.candidate_record_ids,
             matched_record_route_only=domain_res.matched_record_route_only,
+            effective_query=preprocessed.original_query,
+            resolved_from_context=False,
+            clarification_state=ClarificationState(
+                pending=bool(needs_clarification),
+                reason=clarification_reason if needs_clarification else None,
+                candidate_domains=list(domain_res.candidate_domains) if needs_clarification else [],
+                candidate_record_ids=list(domain_res.candidate_record_ids) if needs_clarification else [],
+                original_query=preprocessed.original_query if needs_clarification else None,
+                clarification_turns=1 if needs_clarification else 0,
+            ),
             signals={
                 "scoring_type": "heuristic_routing_score",
                 "was_truncated": preprocessed.was_truncated,
@@ -151,6 +167,26 @@ class QueryUnderstandingEngine:
                 "intent_scores": intent_res.scores,
                 "intent_reasons": intent_res.reasons,
             },
+        )
+
+    def analyze_with_context(
+        self,
+        query: Any,
+        *,
+        conversation_history: Optional[Sequence[ConversationTurn | Dict[str, str]]] = None,
+        clarification_state: Optional[ClarificationState] = None,
+        assistant_scope: Literal["public", "interns_os"] = "public",
+    ) -> QueryAnalysisResult:
+        """
+        Runs bounded M1 conversational query resolution on top of Phase 7 analysis.
+        """
+        return resolve_contextual_query(
+            "" if query is None else str(query),
+            conversation_history=conversation_history,
+            clarification_state=clarification_state,
+            assistant_scope=assistant_scope,
+            analyze_fn=self.analyze,
+            catalog=self.catalog,
         )
 
 

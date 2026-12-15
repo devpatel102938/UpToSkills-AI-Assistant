@@ -21,6 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from backend import config as _cfg
 from backend.generation.models import AnswerGenerationResult
 from backend.generation.orchestrator import RAGPipelineOrchestrator
+from backend.query.memory import MAX_CONVERSATION_HISTORY_TURNS, sanitize_history_turns
+from backend.query.models import ClarificationState
 from backend.retrieval.auth import (
     AUTH_DENIAL_ERROR_CODES,
     AuthenticationError,
@@ -62,10 +64,11 @@ class InternalRagChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     assistant: Literal["public", "interns_os"] = "public"
-    messages: List[ChatTurn] = Field(min_length=1, max_length=20)
+    messages: List[ChatTurn] = Field(min_length=1, max_length=40)
     conversation_id: Optional[str] = Field(default=None, max_length=128)
     document_ids: Optional[List[str]] = Field(default=None, max_length=20)
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
+    clarification_state: Optional[ClarificationState] = None
 
 
 def _public_downgraded_auth(auth_context: Optional[TrustedAuthContext]) -> Optional[TrustedAuthContext]:
@@ -110,6 +113,14 @@ def _format_rag_response(
         "limitations": list(res.limitations),
         "needs_clarification": bool(res.needs_clarification),
         "clarification_questions": list(res.clarification_questions),
+        "original_query": res.original_query,
+        "effective_query": res.effective_query,
+        "resolved_from_context": bool(res.resolved_from_context),
+        "clarification_state": (
+            res.clarification_state.model_dump()
+            if res.clarification_state is not None
+            else ClarificationState().model_dump()
+        ),
         "latencyMs": round(float(res.latency_ms or 0.0), 2),
         "errors": [e.model_dump() for e in res.errors],
     }
@@ -222,6 +233,10 @@ def create_internal_rag_app(
         if not latest_query:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Query message cannot be empty.")
 
+        bounded_history = sanitize_history_turns(
+            [{"role": t.role, "content": t.content} for t in body.messages[:-1]],
+            max_turns=MAX_CONVERSATION_HISTORY_TURNS,
+        )
         try:
             rag_result = orchestrator.run(
                 latest_query,
@@ -230,6 +245,9 @@ def create_internal_rag_app(
                 top_k=body.top_k,
                 document_ids=body.document_ids if effective_auth else None,
                 session_id=effective_auth.session_id if effective_auth else None,
+                conversation_history=bounded_history,
+                clarification_state=body.clarification_state,
+                assistant_scope=body.assistant,
             )
         except (AuthenticationError, AuthorizationError) as exc:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc

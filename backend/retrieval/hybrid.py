@@ -394,6 +394,18 @@ class SemanticRetrievalEngine:
                     ],
                     metrics={"total_latency_ms": round((time.perf_counter() - t_total_start) * 1000.0, 2)},
                 )
+        if (p7.signals or {}).get("public_internops_scope_blocked") and not internops_auth_ok:
+            return RetrievalResult(
+                query=p7.original_query,
+                normalized_query=p7.normalized_query,
+                retrieval_scope=decision.retrieval_scope,
+                retrieval_success=False,
+                product_domains=[],
+                candidate_record_ids=[],
+                relation_kind=decision.relation_kind,
+                scope_reason="Blocked public assistant clarification switch into InternOps scope.",
+                metrics={"total_latency_ms": round((time.perf_counter() - t_total_start) * 1000.0, 2)},
+            )
         if targets_private_internops_only and not internops_auth_ok:
             denied_msg = (
                 internops_auth_err
