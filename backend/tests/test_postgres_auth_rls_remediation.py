@@ -19,16 +19,20 @@ separately in `test_live_postgres_rls_integration.py`).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
+from backend import config as _cfg
 from backend.ingestion.pipeline import IngestionPipeline
-from backend.ingestion.embeddings import EmbeddingService
+from backend.ingestion.embeddings import EmbeddingModelManager
 from backend.ingestion.metadata import MetadataManager
 from backend.ingestion.models import DocumentMetadata
 from backend.ingestion.storage import StorageManager
@@ -60,6 +64,144 @@ def _unit_vec(seed: int, dim: int = 384) -> List[float]:
     v[(seed * 7 + 3) % dim] = 0.6
     n = math.sqrt(sum(x * x for x in v))
     return [x / n for x in v]
+
+
+class _DeterministicOfflineEmbeddingService:
+    """
+    Deterministic offline test double matching EmbeddingService's vector contract
+    without initializing SentenceTransformer or contacting Hugging Face.
+    """
+
+    def __init__(
+        self,
+        *,
+        dimension: Optional[int] = None,
+        batch_size: int = 8,
+        normalize_embeddings: bool = True,
+        sentence_transformer_calls: Optional[List[Tuple[Any, ...]]] = None,
+    ) -> None:
+        self.model_name = _cfg.EMBEDDING_MODEL_NAME
+        self.device = "cpu"
+        self.dimension = int(dimension or _cfg.EMBEDDING_DIMENSION)
+        self.batch_size = int(batch_size)
+        self.normalize_embeddings = bool(normalize_embeddings)
+        self.sentence_transformer_calls = (
+            sentence_transformer_calls if sentence_transformer_calls is not None else []
+        )
+        self.embed_text_calls: List[str] = []
+        self.embed_texts_calls: List[List[str]] = []
+        self.embed_chunks_calls: List[List[str]] = []
+
+    @property
+    def normalize(self) -> bool:
+        return self.normalize_embeddings
+
+    def _encode_one(self, text: str) -> List[float]:
+        clean = text.strip() if isinstance(text, str) else ""
+        if not clean:
+            return [0.0] * self.dimension
+        vec = [0.0] * self.dimension
+        digest = hashlib.sha256(clean.encode("utf-8")).digest()
+        for idx_byte in range(0, len(digest), 2):
+            bucket = ((digest[idx_byte] << 8) | digest[idx_byte + 1]) % self.dimension
+            sign = 1.0 if (digest[idx_byte] & 1) == 0 else -1.0
+            vec[bucket] += sign
+        if self.normalize_embeddings:
+            norm = math.sqrt(sum(val * val for val in vec)) or 1.0
+            vec = [val / norm for val in vec]
+        return [float(val) for val in vec]
+
+    def embed_text(self, text: str) -> List[float]:
+        if not isinstance(text, str):
+            raise TypeError("Text input must be a string.")
+        self.embed_text_calls.append(text)
+        return self._encode_one(text)
+
+    def embed_texts(self, texts: List[str]) -> List[List[float]]:
+        if not texts:
+            return []
+        self.embed_texts_calls.append(list(texts))
+        out: List[List[float]] = []
+        step = max(1, self.batch_size)
+        for start in range(0, len(texts), step):
+            batch = texts[start : start + step]
+            out.extend(self._encode_one(item) for item in batch)
+        return out
+
+    def embed_chunks(
+        self,
+        chunks: List[Dict[str, Any]],
+        text_key: str = "text",
+    ) -> List[List[float]]:
+        if not chunks:
+            return []
+        texts = [c.get(text_key, "") if isinstance(c, dict) else str(c) for c in chunks]
+        self.embed_chunks_calls.append(texts)
+        return self.embed_texts(texts)
+
+    def attach_embeddings_to_chunks(
+        self,
+        chunks: List[Dict[str, Any]],
+        text_key: str = "text",
+        embedding_key: str = "embedding",
+    ) -> List[Dict[str, Any]]:
+        if not chunks:
+            return []
+        embeddings = self.embed_chunks(chunks, text_key=text_key)
+        enriched: List[Dict[str, Any]] = []
+        for chunk, vec in zip(chunks, embeddings):
+            copy_chunk = dict(chunk)
+            copy_chunk[embedding_key] = vec
+            copy_chunk["embedding_model"] = self.model_name
+            copy_chunk["embedding_dimension"] = len(vec)
+            enriched.append(copy_chunk)
+        return enriched
+
+    def embed_query(self, text: str) -> List[float]:
+        return self.embed_text(text)
+
+    def embed_query_with_metrics(self, text: str) -> Tuple[List[float], float]:
+        return self.embed_text(text), 0.1
+
+
+@pytest.fixture(autouse=True)
+def _block_huggingface_and_sentence_transformer(monkeypatch: pytest.MonkeyPatch) -> List[Tuple[Any, ...]]:
+    """Fail immediately if any test in this module attempts to load SentenceTransformer."""
+    calls: List[Tuple[Any, ...]] = []
+
+    def _forbid_sentence_transformer(*args: Any, **kwargs: Any) -> Any:
+        calls.append((args, kwargs))
+        raise AssertionError(
+            "Offline RLS remediation tests must not initialize SentenceTransformer or contact Hugging Face."
+        )
+
+    @classmethod  # type: ignore[misc]
+    def _forbid_get_model(cls: Any, model_name: Optional[str] = None, device: Optional[str] = None) -> Any:
+        calls.append(((model_name, device), {}))
+        raise AssertionError(
+            "Offline RLS remediation tests must not invoke EmbeddingModelManager.get_model()."
+        )
+
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "1")
+    monkeypatch.setitem(
+        sys.modules,
+        "sentence_transformers",
+        SimpleNamespace(SentenceTransformer=_forbid_sentence_transformer),
+    )
+    monkeypatch.setattr(EmbeddingModelManager, "get_model", _forbid_get_model)
+    return calls
+
+
+@pytest.fixture
+def offline_embeddings(
+    _block_huggingface_and_sentence_transformer: List[Tuple[Any, ...]],
+) -> _DeterministicOfflineEmbeddingService:
+    return _DeterministicOfflineEmbeddingService(
+        dimension=_cfg.EMBEDDING_DIMENSION,
+        batch_size=8,
+        sentence_transformer_calls=_block_huggingface_and_sentence_transformer,
+    )
 
 
 def _cosine_distance(a: List[float], b: List[float]) -> float:
@@ -579,12 +721,18 @@ def test_sec_pg_01_public_role_vs_internops_role_and_pool_rollback_cleanup():
 # ---------------------------------------------------------------------------
 
 
-def test_metadata_and_vector_managers_enforce_auth_and_propagate_context():
+def test_metadata_and_vector_managers_enforce_auth_and_propagate_context(
+    offline_embeddings: _DeterministicOfflineEmbeddingService,
+):
     state = _PooledRlsSimState()
     pooled_conn = _PooledFakePgConnection(state)
     db = PostgresConnectionManager(connection_factory=lambda: pooled_conn)
     meta = PostgresMetadataManager(db=db)
-    store = PgVectorStoreManager(db=db, collection_name="uptoskills_rag")
+    store = PgVectorStoreManager(
+        db=db,
+        collection_name="uptoskills_rag",
+        embedding_service=offline_embeddings,  # type: ignore[arg-type]
+    )
 
     alice_auth = TestingAuthProvider().authenticate(user_id="alice", session_id="sa")
     bob_auth = TestingAuthProvider().authenticate(user_id="bob", session_id="sb")
@@ -654,6 +802,8 @@ def test_metadata_and_vector_managers_enforce_auth_and_propagate_context():
 
     assert state.guc_history[-1]["app.current_user_id"] == "bob"
     assert state.guc_history[-1]["app.auth_verified"] == "true"
+    assert offline_embeddings.embed_text_calls == ["alice"]
+    assert offline_embeddings.sentence_transformer_calls == []
 
 
 def test_kb_chunks_public_internops_and_role_isolation_end_to_end():
@@ -711,7 +861,10 @@ def test_kb_chunks_public_internops_and_role_isolation_end_to_end():
     assert state.guc_history[-1]["app.auth_scope"] == "internops"
 
 
-def test_ingestion_pipeline_sqlite_non_regression_and_pg_auth_propagation(tmp_path: Path):
+def test_ingestion_pipeline_sqlite_non_regression_and_pg_auth_propagation(
+    tmp_path: Path,
+    offline_embeddings: _DeterministicOfflineEmbeddingService,
+):
     # 1. PostgreSQL managers receive auth_context via IngestionPipeline._call_with_auth
     state = _PooledRlsSimState()
     pooled_conn = _PooledFakePgConnection(state)
@@ -720,11 +873,12 @@ def test_ingestion_pipeline_sqlite_non_regression_and_pg_auth_propagation(tmp_pa
     pg_store = PgVectorStoreManager(
         db=db,
         collection_name="uptoskills_rag",
-        embedding_service=EmbeddingService(batch_size=8),
+        embedding_service=offline_embeddings,  # type: ignore[arg-type]
     )
     pipe = IngestionPipeline(
         storage_manager=StorageManager(base_dir=tmp_path / "pg_files"),
         metadata_manager=pg_meta,  # type: ignore[arg-type]
+        embedding_service=offline_embeddings,  # type: ignore[arg-type]
         vector_store=pg_store,  # type: ignore[arg-type]
         require_owner=True,
     )
@@ -738,6 +892,8 @@ def test_ingestion_pipeline_sqlite_non_regression_and_pg_auth_propagation(tmp_pa
     assert res.vector_count >= 1
     assert state.guc_history[-1]["app.current_user_id"] == "alice_ing"
     assert state.guc_history[-1]["app.auth_verified"] == "true"
+    pg_embed_call_count = len(offline_embeddings.embed_chunks_calls)
+    assert pg_embed_call_count >= 1
 
     # Cross-user delete denied before deleting anything
     bob_auth = TestingAuthProvider().authenticate(user_id="bob_ing", session_id="s_bob")
@@ -748,7 +904,12 @@ def test_ingestion_pipeline_sqlite_non_regression_and_pg_auth_propagation(tmp_pa
     sqlite_pipe = IngestionPipeline(
         storage_manager=StorageManager(base_dir=tmp_path / "sq_files"),
         metadata_manager=MetadataManager(db_path=tmp_path / "sq_meta.db"),
-        vector_store=VectorStoreManager(persist_dir=tmp_path / "sq_chroma", collection_name="sq_col"),
+        embedding_service=offline_embeddings,  # type: ignore[arg-type]
+        vector_store=VectorStoreManager(
+            persist_dir=tmp_path / "sq_chroma",
+            collection_name="sq_col",
+            embedding_service=offline_embeddings,  # type: ignore[arg-type]
+        ),
         require_owner=True,
     )
     sq_res = sqlite_pipe.process_authenticated_file(
@@ -757,7 +918,9 @@ def test_ingestion_pipeline_sqlite_non_regression_and_pg_auth_propagation(tmp_pa
         auth_context=alice_auth,
     )
     assert sq_res.success is True
+    assert len(offline_embeddings.embed_chunks_calls) > pg_embed_call_count
     assert sqlite_pipe.delete_document(sq_res.document_id, auth_context=alice_auth) is True
+    assert offline_embeddings.sentence_transformer_calls == []
 
 
 def test_rls_and_roles_sql_static_contracts():
