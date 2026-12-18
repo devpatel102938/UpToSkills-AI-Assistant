@@ -21,6 +21,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from backend import config as _cfg
 from backend.generation.models import AnswerGenerationResult
 from backend.generation.orchestrator import RAGPipelineOrchestrator
+from backend.guardrails.config import GuardrailConfig
+from backend.guardrails.escalation_api import build_escalation_router
+from backend.guardrails.guarded_orchestrator import GuardedRAGOrchestrator
 from backend.query.memory import MAX_CONVERSATION_HISTORY_TURNS, sanitize_history_turns
 from backend.query.models import ClarificationState
 from backend.retrieval.auth import (
@@ -123,6 +126,7 @@ def _format_rag_response(
         ),
         "latencyMs": round(float(res.latency_ms or 0.0), 2),
         "errors": [e.model_dump() for e in res.errors],
+        "guardrail": res.guardrail,
     }
 
 
@@ -140,9 +144,12 @@ def create_internal_rag_app(
 
     def _get_orchestrator() -> RAGPipelineOrchestrator:
         if "instance" not in orch_holder:
-            orch_holder["instance"] = (
-                orchestrator_factory() if orchestrator_factory is not None else RAGPipelineOrchestrator()
-            )
+            if orchestrator_factory is not None:
+                orch_holder["instance"] = orchestrator_factory()
+            elif GuardrailConfig.from_env().enabled:
+                orch_holder["instance"] = GuardedRAGOrchestrator()
+            else:
+                orch_holder["instance"] = RAGPipelineOrchestrator()
         return orch_holder["instance"]
 
     app = FastAPI(
@@ -151,7 +158,8 @@ def create_internal_rag_app(
         docs_url=None,
         redoc_url=None,
     )
-
+    app.include_router(build_escalation_router(provider))
+    
     @app.get("/internal/v1/health")
     def internal_health() -> Dict[str, Any]:
         configured = True
