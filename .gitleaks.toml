@@ -2,7 +2,10 @@
 useDefault = true
 
 [allowlist]
-description = "Allow non-secret USINT sample intern code test fixtures and documentation examples"
+description = "Allow non-secret USINT sample intern codes and deterministic mock test keys from baseline suite"
 regexes = [
-  '''USINT\d{13}'''
+  '''USINT\d{13}''',
+  '''zai-secret-key-phase10-1111''',
+  '''zai-secret-glm-key-1111''',
+  '''sk-or-v1-envreasoningsafe111'''
 ]
