@@ -22,6 +22,8 @@ ResponseStatus = Literal[
     "insufficient_evidence",
     "out_of_domain",
     "generation_failed",
+    "refused_by_policy",
+    "escalation_recommended",
 ]
 
 GroundednessStatus = Literal[
@@ -167,6 +169,7 @@ class AnswerGenerationResult(BaseModel):
     degraded_mode: bool = False
     errors: List[GenerationErrorDetail] = Field(default_factory=list)
     success: bool = True
+    guardrail: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         """Serializes the Phase 10 answer response into a JSON-compatible dictionary."""
